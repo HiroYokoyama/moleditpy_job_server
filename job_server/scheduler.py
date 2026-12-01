@@ -266,7 +266,7 @@ class Scheduler:
             running = self.db.rows("SELECT * FROM jobs WHERE state='RUNNING'")
             used_cpu = sum(json.loads(j["spec"])["resources"]["cpus_per_task"] for j in running)
             used_memory = sum(json.loads(j["spec"])["resources"]["memory_mb"] for j in running)
-            for job in self.db.rows(pending_order(self.settings)):
+            for job in self.db.rows(*pending_order(self.settings)):
                 forced = bool(job["force_run"])
                 # A hold outranks a force request: the owner said "not yet".
                 if job["held"]:

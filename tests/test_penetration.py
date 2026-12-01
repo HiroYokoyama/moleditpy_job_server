@@ -697,8 +697,10 @@ def test_shared_queue_gives_a_neighbour_nothing_to_act_on(client, alice):
     own, other = response.json()["waiting"]
     assert own["job_id"] == mine and other["job_id"] is None
     assert other["name"] == HOSTILE_NAME  # carried as data; the page writes it as text
+    # "cooldown" only says the owner waits after a long job; the queue already
+    # shows whose jobs run and for how long.
     allowed = {"job_id", "name", "owner", "mine", "cpus", "memory_mb", "priority", "position",
-               "display_state", "force_run"}
+               "display_state", "force_run", "cooldown"}
     assert set(own) == allowed and set(other) == allowed
     detail = client.get(f"{API}/jobs/{mine}", headers=alice["headers"]).json()
     assert detail["queue_ahead"] == 0 and "username" not in detail

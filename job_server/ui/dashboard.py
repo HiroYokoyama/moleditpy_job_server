@@ -850,6 +850,24 @@ class Dashboard(QDialog):
             "come first. Off: first come, first served."
         )
         limits.addRow("", self.fair_queue)
+        long_job = number("long_job_hours", 100000)
+        long_job.setSuffix(" h")
+        long_job.setToolTip("A job that ran at least this long counts as a long job.")
+        limits.addRow("Long job from", long_job)
+        cooldown = number("long_job_cooldown_hours", 100000)
+        cooldown.setRange(0, 100000)
+        cooldown.setValue(self.settings.long_job_cooldown_hours)
+        cooldown.setSuffix(" h")
+        cooldown.setSpecialValueText("Off")
+        cooldown.setToolTip(
+            "After a long job ends, its owner's waiting jobs go after other users' jobs of the "
+            "same priority for this long. Needs users taking turns. 0 turns it off."
+        )
+        limits.addRow("Wait after a long job", cooldown)
+        self.fair_queue.toggled.connect(long_job.setEnabled)
+        self.fair_queue.toggled.connect(cooldown.setEnabled)
+        long_job.setEnabled(self.settings.fair_queue)
+        cooldown.setEnabled(self.settings.fair_queue)
         cpus, memory_mb = pc_resources()
         self.match_pc_button = QPushButton(pc_size_label(gb(memory_mb)))
 

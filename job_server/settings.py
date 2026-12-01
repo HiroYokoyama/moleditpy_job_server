@@ -79,6 +79,11 @@ class Settings:
     #: each 2nd, ...) instead of strict submission order. Priority and force
     #: still come first. Off restores first come, first served.
     fair_queue: bool = True
+    #: With fair_queue, a user whose job ran for at least long_job_hours waits
+    #: behind everyone else's jobs of the same priority for
+    #: long_job_cooldown_hours after it ended. 0 turns the cooldown off.
+    long_job_hours: int = 72
+    long_job_cooldown_hours: int = 48
     storage_quota_mb: int = 1024
     max_chunk_bytes: int = 8 * 1024 * 1024
     max_json_bytes: int = 1024 * 1024
@@ -255,10 +260,13 @@ class Settings:
             "db_backup_hours",
             "db_backup_keep",
             "event_keep_months",
+            "long_job_hours",
         ):
             value = getattr(self, key)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{key} must be a positive integer")
+        if type(self.long_job_cooldown_hours) is not int or self.long_job_cooldown_hours < 0:
+            raise ValueError("long_job_cooldown_hours must be zero or a positive integer")
         if type(self.port) is not int or not 0 <= self.port <= 65535:
             raise ValueError("Invalid port")
         if self.execution_os not in {"linux", "windows", "wsl"}:

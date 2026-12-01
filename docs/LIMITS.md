@@ -35,3 +35,14 @@ Priority and force run still come before turns, a held job does not use its owne
 and a job waiting for its predecessor keeps its place but is passed over until it may run.
 Turn it off for strict first come, first served. The shared queue, "jobs ahead" and the
 dispatcher all use the same order. Like the other settings, it applies after a restart.
+
+### After a long job
+
+With users taking turns, a user whose job ran for **3 days** or more (**Long job from**,
+`long_job_hours`, default 72) waits behind everyone else for **2 days** after that job ended
+(**Wait after a long job**, `long_job_cooldown_hours`, default 48; 0 turns it off). During
+that time their waiting jobs start after other users' jobs of the same priority, but still
+start whenever nothing else is waiting, so the PC does not stand idle. Afterwards they take
+turns as usual. A job counts by how long it ran, whatever it ended with (done, failed,
+cancelled or lost). Priority and force run still come first, so an administrator can let a
+job through. The shared queue marks such jobs with `"cooldown": true`.

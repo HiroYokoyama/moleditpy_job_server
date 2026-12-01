@@ -19,18 +19,27 @@ PENDING_IN_ORDER = (
     "SELECT * FROM jobs WHERE state='PENDING' "
     "ORDER BY force_run DESC,priority DESC,created_at,id"
 )
+#: Owners who recently ran a long job: a job of theirs that ran for at least
+#: ``long_job_hours`` and ended within the last ``long_job_cooldown_hours``.
+#: Parameters: (minimum run seconds, earliest end time).
+_COOLDOWN_OWNERS = (
+    "SELECT DISTINCT owner_id FROM jobs WHERE started_at IS NOT NULL "
+    "AND ended_at IS NOT NULL AND ended_at-started_at>=? AND ended_at>=?"
+)
 #: The same order with ``fair_queue`` on: within each force/priority level,
 #: owners take turns. Each owner's waiting jobs are numbered in submission
 #: order, counting on from the jobs that owner already has running (held jobs
 #: numbered apart, since the dispatcher skips them), and the queue takes every
 #: owner's next job before anyone's following one, so one user's batch cannot
-#: hold the queue ahead of everyone else.
+#: hold the queue ahead of everyone else. Owners cooling down after a long job
+#: (_COOLDOWN_OWNERS) go after everyone else at the same force/priority level.
 PENDING_IN_FAIR_ORDER = (
     "SELECT * FROM (SELECT p.*,ROW_NUMBER() OVER ("
     "PARTITION BY p.owner_id,p.force_run,p.priority,p.held ORDER BY p.created_at,p.id"
     ")+(SELECT count(*) FROM jobs r WHERE r.state='RUNNING' AND r.owner_id=p.owner_id)"
-    " AS queue_turn FROM jobs p WHERE p.state='PENDING') "
-    "ORDER BY force_run DESC,priority DESC,queue_turn,created_at,id"
+    " AS queue_turn,p.owner_id IN (" + _COOLDOWN_OWNERS + ") AS queue_cooldown"
+    " FROM jobs p WHERE p.state='PENDING') "
+    "ORDER BY force_run DESC,priority DESC,queue_cooldown,queue_turn,created_at,id"
 )
 _RUNNING_LISTING = (
     "SELECT j.*,u.username FROM jobs j LEFT JOIN users u ON u.id=j.owner_id "
@@ -42,18 +51,24 @@ _WAITING_LISTING = (
     "ORDER BY j.force_run DESC,j.priority DESC,j.created_at,j.id LIMIT 1000"
 )
 _WAITING_FAIR_LISTING = (
-    "SELECT j.*,u.username FROM (SELECT p.*,ROW_NUMBER() OVER ("
-    "PARTITION BY p.owner_id,p.force_run,p.priority,p.held ORDER BY p.created_at,p.id"
-    ")+(SELECT count(*) FROM jobs r WHERE r.state='RUNNING' AND r.owner_id=p.owner_id)"
-    " AS queue_turn FROM jobs p WHERE p.state='PENDING') j "
+    "SELECT j.*,u.username FROM (" + PENDING_IN_FAIR_ORDER + ") j "
     "LEFT JOIN users u ON u.id=j.owner_id "
-    "ORDER BY j.force_run DESC,j.priority DESC,j.queue_turn,j.created_at,j.id LIMIT 1000"
+    "ORDER BY j.force_run DESC,j.priority DESC,j.queue_cooldown,j.queue_turn,j.created_at,j.id "
+    "LIMIT 1000"
 )
 
 
+def cooldown_parameters(settings, now=None):
+    """(minimum run seconds, earliest end time) for _COOLDOWN_OWNERS."""
+    now = time.time() if now is None else now
+    return (settings.long_job_hours * 3600, now - settings.long_job_cooldown_hours * 3600)
+
+
 def pending_order(settings):
-    """The statement listing waiting jobs in the order the dispatcher takes them."""
-    return PENDING_IN_FAIR_ORDER if settings.fair_queue else PENDING_IN_ORDER
+    """The statement and parameters listing waiting jobs in the order the dispatcher takes them."""
+    if settings.fair_queue:
+        return PENDING_IN_FAIR_ORDER, cooldown_parameters(settings)
+    return PENDING_IN_ORDER, ()
 
 
 def work_directory(settings, work_root, job_id, staging=False, archive_path=""):
@@ -108,7 +123,7 @@ class Jobs:
         if self.settings.fair_queue:
             # Turns depend on every owner's queue, so take the position from
             # the dispatcher's own listing instead of a single comparison.
-            order = [row["id"] for row in self.db.rows(PENDING_IN_FAIR_ORDER)]
+            order = [row["id"] for row in self.db.rows(*pending_order(self.settings))]
             return order.index(job["id"]) if job["id"] in order else 0
         return self.db.one(
             """SELECT count(*) AS n FROM jobs WHERE state='PENDING' AND (
@@ -150,13 +165,16 @@ class Jobs:
         ]
         waiting = []
         for position, row in enumerate(
-            self.db.rows(_WAITING_FAIR_LISTING if self.settings.fair_queue else _WAITING_LISTING), 1
+            self.db.rows(_WAITING_FAIR_LISTING, cooldown_parameters(self.settings))
+            if self.settings.fair_queue else self.db.rows(_WAITING_LISTING), 1
         ):
             waiting.append({
                 **entry(row),
                 "position": position,
                 "display_state": self.public(row)["display_state"],
                 "force_run": bool(row["force_run"]),
+                # Waits behind other users after its owner's long job.
+                "cooldown": bool(row.get("queue_cooldown")),
             })
         return {
             "paused": self.db.metadata("paused") == "true",
