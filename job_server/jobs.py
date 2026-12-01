@@ -19,6 +19,19 @@ PENDING_IN_ORDER = (
     "SELECT * FROM jobs WHERE state='PENDING' "
     "ORDER BY force_run DESC,priority DESC,created_at,id"
 )
+#: The same order with ``fair_queue`` on: within each force/priority level,
+#: owners take turns. Each owner's waiting jobs are numbered in submission
+#: order, counting on from the jobs that owner already has running (held jobs
+#: numbered apart, since the dispatcher skips them), and the queue takes every
+#: owner's next job before anyone's following one, so one user's batch cannot
+#: hold the queue ahead of everyone else.
+PENDING_IN_FAIR_ORDER = (
+    "SELECT * FROM (SELECT p.*,ROW_NUMBER() OVER ("
+    "PARTITION BY p.owner_id,p.force_run,p.priority,p.held ORDER BY p.created_at,p.id"
+    ")+(SELECT count(*) FROM jobs r WHERE r.state='RUNNING' AND r.owner_id=p.owner_id)"
+    " AS queue_turn FROM jobs p WHERE p.state='PENDING') "
+    "ORDER BY force_run DESC,priority DESC,queue_turn,created_at,id"
+)
 _RUNNING_LISTING = (
     "SELECT j.*,u.username FROM jobs j LEFT JOIN users u ON u.id=j.owner_id "
     "WHERE j.state='RUNNING' ORDER BY j.started_at,j.id LIMIT 1000"
@@ -28,6 +41,19 @@ _WAITING_LISTING = (
     "WHERE j.state='PENDING' "
     "ORDER BY j.force_run DESC,j.priority DESC,j.created_at,j.id LIMIT 1000"
 )
+_WAITING_FAIR_LISTING = (
+    "SELECT j.*,u.username FROM (SELECT p.*,ROW_NUMBER() OVER ("
+    "PARTITION BY p.owner_id,p.force_run,p.priority,p.held ORDER BY p.created_at,p.id"
+    ")+(SELECT count(*) FROM jobs r WHERE r.state='RUNNING' AND r.owner_id=p.owner_id)"
+    " AS queue_turn FROM jobs p WHERE p.state='PENDING') j "
+    "LEFT JOIN users u ON u.id=j.owner_id "
+    "ORDER BY j.force_run DESC,j.priority DESC,j.queue_turn,j.created_at,j.id LIMIT 1000"
+)
+
+
+def pending_order(settings):
+    """The statement listing waiting jobs in the order the dispatcher takes them."""
+    return PENDING_IN_FAIR_ORDER if settings.fair_queue else PENDING_IN_ORDER
 
 
 def work_directory(settings, work_root, job_id, staging=False, archive_path=""):
@@ -75,10 +101,15 @@ class Jobs:
     def queue_ahead(self, job):
         """Waiting jobs the dispatcher considers before this one.
 
-        Counted in the dispatcher's own order (PENDING_IN_ORDER). It is an upper
+        Counted in the dispatcher's own order (pending_order). It is an upper
         bound on the wait in jobs, not a promise: a job ahead that waits on a
         dependency or on its owner's active limit is passed over.
         """
+        if self.settings.fair_queue:
+            # Turns depend on every owner's queue, so take the position from
+            # the dispatcher's own listing instead of a single comparison.
+            order = [row["id"] for row in self.db.rows(PENDING_IN_FAIR_ORDER)]
+            return order.index(job["id"]) if job["id"] in order else 0
         return self.db.one(
             """SELECT count(*) AS n FROM jobs WHERE state='PENDING' AND (
                    force_run>? OR (force_run=? AND (priority>? OR (priority=? AND (
@@ -119,7 +150,7 @@ class Jobs:
         ]
         waiting = []
         for position, row in enumerate(
-            self.db.rows(_WAITING_LISTING), 1
+            self.db.rows(_WAITING_FAIR_LISTING if self.settings.fair_queue else _WAITING_LISTING), 1
         ):
             waiting.append({
                 **entry(row),

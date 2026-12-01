@@ -75,6 +75,10 @@ class Settings:
     memory_mb: int = 4096
     max_active_per_user: int = 2
     max_queued_per_user: int = 100
+    #: Let owners take turns in the queue (each owner's 1st waiting job, then
+    #: each 2nd, ...) instead of strict submission order. Priority and force
+    #: still come first. Off restores first come, first served.
+    fair_queue: bool = True
     storage_quota_mb: int = 1024
     max_chunk_bytes: int = 8 * 1024 * 1024
     max_json_bytes: int = 1024 * 1024
@@ -188,7 +192,7 @@ class Settings:
     def validate(self):
         for key in (
             "trusted_users_only", "allow_privileged", "web_ui", "allow_lan_http", "lan_tls",
-            "db_backup", "finished_date_prefix",
+            "db_backup", "finished_date_prefix", "fair_queue",
         ):
             if type(getattr(self, key)) is not bool:
                 raise ValueError(f"{key} must be a boolean")

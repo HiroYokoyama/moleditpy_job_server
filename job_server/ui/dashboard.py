@@ -842,6 +842,14 @@ class Dashboard(QDialog):
             ("storage_quota_mb", "Storage per user/job", 2147483647),
         ):
             limits.addRow(label, number(key, maximum))
+        self.fair_queue = QCheckBox("Users take turns in the queue")
+        self.fair_queue.setChecked(self.settings.fair_queue)
+        self.fair_queue.setToolTip(
+            "Runs each user's first waiting job, then each user's second, and so on, so one "
+            "user's batch does not keep everyone else waiting. Priority and force run still "
+            "come first. Off: first come, first served."
+        )
+        limits.addRow("", self.fair_queue)
         cpus, memory_mb = pc_resources()
         self.match_pc_button = QPushButton(pc_size_label(gb(memory_mb)))
 
@@ -1611,6 +1619,7 @@ class Dashboard(QDialog):
                 finished_dir=self.finished_dir.text().strip(),
                 finished_date_prefix=self.finished_date_prefix.isChecked(),
                 db_backup=self.db_backup.isChecked(),
+                fair_queue=self.fair_queue.isChecked(),
                 db_backup_dir=self.db_backup_dir.text().strip(),
                 job_setup_commands=[
                     line.strip()
