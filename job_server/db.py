@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 CREATE TABLE IF NOT EXISTS events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, actor TEXT, timestamp REAL NOT NULL,
  event TEXT NOT NULL, details TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS policy_acks (
+ user_id TEXT NOT NULL, device_id TEXT NOT NULL, sha256 TEXT NOT NULL, acked_at REAL NOT NULL,
+ PRIMARY KEY(user_id,device_id));
 CREATE INDEX IF NOT EXISTS job_state ON jobs(state,created_at);
 """
 

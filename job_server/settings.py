@@ -1,6 +1,7 @@
 import json
 import os
 import platform
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from socket import gethostname
@@ -75,6 +76,11 @@ class Settings:
     memory_mb: int = 4096
     max_active_per_user: int = 2
     max_queued_per_user: int = 100
+    #: Page of this server's policy for AI agents (http/https, e.g. on the LAN).
+    #: Jobs from Job Manager's Local API then need a confirmation of the
+    #: current page that is at most policy_ack_hours old. Empty: no policy.
+    policy_url: str = ""
+    policy_ack_hours: int = 24
     storage_quota_mb: int = 1024
     max_chunk_bytes: int = 8 * 1024 * 1024
     max_json_bytes: int = 1024 * 1024
@@ -251,10 +257,15 @@ class Settings:
             "db_backup_hours",
             "db_backup_keep",
             "event_keep_months",
+            "policy_ack_hours",
         ):
             value = getattr(self, key)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{key} must be a positive integer")
+        if not isinstance(self.policy_url, str) or (
+            self.policy_url and not re.fullmatch(r"https?://[^\s]+", self.policy_url)
+        ):
+            raise ValueError("policy_url must be an http:// or https:// address or empty")
         if type(self.port) is not int or not 0 <= self.port <= 65535:
             raise ValueError("Invalid port")
         if self.execution_os not in {"linux", "windows", "wsl"}:

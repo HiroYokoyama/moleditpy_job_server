@@ -283,7 +283,7 @@ class JobServerClient:
         self.authenticated_at = time.time()
         self.server_id = challenge["server_id"]
 
-    def submit(self, spec, files=None, idempotency_key=None):
+    def submit(self, spec, files=None, idempotency_key=None, origin=None):
         files = {name: Path(path) for name, path in (files or {}).items()}
         manifest = []
         for name, path in files.items():
@@ -291,9 +291,11 @@ class JobServerClient:
 
             manifest.append({"path": name, "size": path.stat().st_size, "sha256": sha256(path)})
         spec = {**spec, "files": manifest}
-        reservation = self.request(
-            "POST", "/jobs", spec, headers={"Idempotency-Key": idempotency_key or str(uuid.uuid4())}
-        )
+        headers = {"Idempotency-Key": idempotency_key or str(uuid.uuid4())}
+        if origin:
+            # "local-api": submitted by a program through Job Manager's Local API.
+            headers["X-Job-Origin"] = origin
+        reservation = self.request("POST", "/jobs", spec, headers=headers)
         route = job_path(reservation["id"])
         status = self.request("GET", route + "/uploads")
         capabilities = self.request("GET", "/capabilities")

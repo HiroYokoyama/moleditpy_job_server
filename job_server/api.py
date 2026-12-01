@@ -22,10 +22,11 @@ from .errors import ServerError, reject
 from .files import contained, is_link, open_regular, sha256
 from .instance import InstanceLock
 from .jobs import Jobs
+from .policy import LOCAL_API_ORIGIN, Policy
 from .scheduler import Scheduler, host_usage
 from .schemas import (
     Challenge, Enrollment, ForceRun, Hold, JobResources, JobSpec, Login, OwnerChange, PasswordChange, PasswordReset, Pause,
-    Priority, RoleChange, Token, UserCreate,
+    PolicyAck, Priority, RoleChange, Token, UserCreate,
 )
 from .settings import Settings, pc_description
 
@@ -42,6 +43,7 @@ def create_app(settings=None, dispatch=True):
     auth = Auth(db, settings)
     jobs = Jobs(db, settings, auth)
     scheduler = Scheduler(db, jobs, settings)
+    policy = Policy(db, settings)
     lock = InstanceLock(settings.root, port=settings.port)
     host_usage()  # The first CPU reading only starts the measurement.
 
@@ -67,6 +69,7 @@ def create_app(settings=None, dispatch=True):
     )
     app.state.db, app.state.auth, app.state.jobs, app.state.scheduler = db, auth, jobs, scheduler
     app.state.settings = settings
+    app.state.policy = policy
     if settings.web_ui:
         web_root = Path(__file__).parent / "web"
 
@@ -264,7 +267,9 @@ def create_app(settings=None, dispatch=True):
                 "change_owner",
                 "job_folders",
                 "password_change",
+                "policy_ack",
             ],
+            "policy_url": settings.policy_url or None,
             "max_chunk_bytes": settings.max_chunk_bytes,
             "resources": scheduler.resources(),
         }
@@ -331,10 +336,32 @@ def create_app(settings=None, dispatch=True):
         auth.revoke(device_id, p["user_id"], principal=p)
         return {"revoked": True}
 
+    @app.get(prefix + "/policy")
+    def read_policy(p=Depends(principal)):
+        if not policy.enabled:
+            return {"enabled": False}
+        current = policy.current()
+        if current is None:
+            reject(503, "policy_unavailable", "The server could not fetch its policy page yet")
+        return {"enabled": True, **current}
+
+    @app.post(prefix + "/policy/ack")
+    def acknowledge_policy(body: PolicyAck, p=Depends(principal)):
+        if not policy.enabled:
+            reject(404, "policy_disabled", "This server has no policy to confirm")
+        return policy.acknowledge(p, body.sha256)
+
     @app.post(prefix + "/jobs", status_code=201)
     def create_job(
-        body: JobSpec, idempotency_key: str | None = Header(default=None), p=Depends(principal)
+        body: JobSpec,
+        idempotency_key: str | None = Header(default=None),
+        x_job_origin: str | None = Header(default=None),
+        p=Depends(principal),
     ):
+        # Job Manager marks what its Local API (an agent) submits; those need
+        # a recent confirmation of the policy. People submitting by hand do not.
+        if x_job_origin == LOCAL_API_ORIGIN:
+            policy.require(p)
         try:
             build_wrapper(body.model_dump(), "/job/work", settings.execution_os == "windows")
         except ValueError as exc:

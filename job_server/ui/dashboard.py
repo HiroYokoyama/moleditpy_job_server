@@ -842,6 +842,14 @@ class Dashboard(QDialog):
             ("storage_quota_mb", "Storage per user/job", 2147483647),
         ):
             limits.addRow(label, number(key, maximum))
+        self.policy_url = QLineEdit(self.settings.policy_url)
+        self.policy_url.setPlaceholderText("http://.../policy/ (empty: none)")
+        self.policy_url.setToolTip(
+            "A page of rules for AI agents. Jobs submitted through Job Manager's Local API "
+            "need a confirmation of the current page, renewed after the hours below."
+        )
+        limits.addRow("Agent policy page", self.policy_url)
+        limits.addRow("Policy confirmation lasts (h)", number("policy_ack_hours", 100000))
         cpus, memory_mb = pc_resources()
         self.match_pc_button = QPushButton(pc_size_label(gb(memory_mb)))
 
@@ -1611,6 +1619,7 @@ class Dashboard(QDialog):
                 finished_dir=self.finished_dir.text().strip(),
                 finished_date_prefix=self.finished_date_prefix.isChecked(),
                 db_backup=self.db_backup.isChecked(),
+                policy_url=self.policy_url.text().strip(),
                 db_backup_dir=self.db_backup_dir.text().strip(),
                 job_setup_commands=[
                     line.strip()

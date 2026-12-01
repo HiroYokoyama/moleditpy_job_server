@@ -111,6 +111,10 @@ class Pause(Model):
     paused: StrictBool = True
 
 
+class PolicyAck(Model):
+    sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class Priority(Model):
     priority: StrictInt = Field(ge=-1000, le=1000)
 

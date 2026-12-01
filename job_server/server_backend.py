@@ -73,7 +73,8 @@ class JobServerBackend:
             "after_job": after_id,
             "chain_any": job.chain_any,
         }
-        result = self.client.submit(spec, dict(zip(names, local_files)), key)
+        origin = "local-api" if getattr(job, "submitted_via_api", False) else None
+        result = self.client.submit(spec, dict(zip(names, local_files)), key, origin=origin)
         job.server_job_id = result["id"]
         job.server_id = self.client.server_id
         job.owner_user_id = result["owner_id"]
