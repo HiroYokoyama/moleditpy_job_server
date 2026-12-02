@@ -95,6 +95,16 @@ ready-made operating procedure for agents is kept as a skill in the
 Job Manager repository:
 [moleditpy-job-manager](https://github.com/HiroYokoyama/moleditpy_job_manager/blob/main/skills/moleditpy-job-manager/SKILL.md).
 
+## Job notes and numbers
+
+Every job can carry a **note**: free text kept with the job for whatever
+its submitter — a person or an AI agent — wants to record. It is shown in
+the job lists, the job's details and the shared queue, and its owner or an
+administrator can change it at any time. Each job also has a **number**,
+its place among all jobs on the server. See [the Web UI](docs/WEB_UI.md),
+[the desktop window](docs/DESKTOP_WINDOW.md) and
+[the Python client](docs/PYTHON_CLIENT.md).
+
 ## Limits
 
 CPU and memory budgets are **advisory**: they decide when jobs start, not
