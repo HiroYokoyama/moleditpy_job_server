@@ -199,7 +199,7 @@ class Sortable(str):
 
 
 class SortItem(QTableWidgetItem):
-    """Sorts by SORT_ROLE when both cells have one; numbers before blanks either way."""
+    """Sorts by SORT_ROLE when both cells have one; a cell without one sorts as larger."""
 
     def __lt__(self, other):
         mine, theirs = self.data(SORT_ROLE), other.data(SORT_ROLE)
@@ -1495,7 +1495,10 @@ class Dashboard(QDialog):
                 continue
             record = self.job_records.get(first.data(Qt.ItemDataRole.UserRole), {})
             note = ((record.get("spec") or {}).get("note") or "").strip()
-            item.setToolTip(note)
+            # Qt renders text that looks like HTML as rich text; a note is plain text.
+            item.setToolTip(
+                f"<p style='white-space:pre-wrap'>{escape(note, quote=False)}</p>" if note else ""
+            )
 
     def _color_states(self):
         for row in range(self.jobs.rowCount()):

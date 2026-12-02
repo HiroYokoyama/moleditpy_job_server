@@ -964,7 +964,7 @@ def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
     row = _column(dashboard, "Name").index("second")
     note = dashboard.jobs.item(row, JOB_COLUMN["Note"])
     assert note.text() == "about 3 h"
-    assert note.toolTip() == "about 3 h\nthen check"
+    assert "about 3 h\nthen check" in note.toolTip()
 
 
 def test_job_columns_sort_by_value_not_text(dashboard, monkeypatch):
@@ -1012,3 +1012,27 @@ def test_a_running_job_reservation_can_be_changed(dashboard, monkeypatch):
     dashboard.jobs.setCurrentCell(0, 0)
     dashboard._update_job_actions()
     assert not dashboard.resources_action.isEnabled()
+
+
+def test_a_note_that_looks_like_html_is_shown_as_text(dashboard, monkeypatch):
+    from job_server.ui.dashboard import JOB_COLUMN
+
+    note = '<h1 style="color:red">FAILED</h1>'
+    _show_jobs(dashboard, monkeypatch, [_job_reply(1, "first", spec={
+        "name": "first", "note": note, "resources": {"cpus_per_task": 1, "memory_mb": 512}})])
+    tooltip = dashboard.jobs.item(0, JOB_COLUMN["Note"]).toolTip()
+    assert "<h1" not in tooltip and "&lt;h1" in tooltip
+
+
+def test_a_refresh_keeps_the_chosen_sort_and_selection(dashboard, monkeypatch):
+    from PySide6.QtCore import Qt
+    from job_server.ui.dashboard import JOB_COLUMN
+
+    jobs = [_job_reply(n, f"job {n}") for n in (3, 1, 2)]
+    _show_jobs(dashboard, monkeypatch, jobs)
+    dashboard.jobs.sortItems(JOB_COLUMN["Name"], Qt.SortOrder.DescendingOrder)
+    dashboard.jobs.setCurrentCell(_column(dashboard, "Name").index("job 2"), 0)
+    jobs[0]["spec"]["note"] = "changed"  # a refresh that does change the table
+    _show_jobs(dashboard, monkeypatch, jobs)
+    assert _column(dashboard, "Name") == ["job 3", "job 2", "job 1"]
+    assert dashboard.selected(dashboard.jobs) == "id-2"

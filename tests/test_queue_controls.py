@@ -394,6 +394,20 @@ def test_an_administrator_corrects_a_running_job_reservation(client, admin, alic
                        json={"cpus_per_task": 1, "memory_mb": 1}).status_code == 403
 
 
+def test_raising_a_running_reservation_holds_the_next_job_back(client, admin, alice, launches):
+    settings = client.app.state.settings
+    settings.cpus, settings.memory_mb = 4, 4096
+    running = pending(client, alice, resources={"cpus_per_task": 1, "memory_mb": 512})
+    client.app.state.scheduler.tick()
+    waiting = pending(client, alice, resources={"cpus_per_task": 2, "memory_mb": 512})
+    assert change(client, admin, running, "resources", {"cpus_per_task": 3, "memory_mb": 512}).status_code == 200
+    client.app.state.scheduler.tick()
+    assert launches == [running], "3 + 2 cores exceed the budget of 4"
+    assert change(client, admin, running, "resources", {"cpus_per_task": 1, "memory_mb": 512}).status_code == 200
+    client.app.state.scheduler.tick()
+    assert launches == [running, waiting]
+
+
 @pytest.mark.parametrize("state", ["DONE", "FAILED", "CANCELLED", "LOST", "UPLOADING"])
 def test_a_finished_or_unsubmitted_job_keeps_its_reservation(client, admin, alice, state):
     job = pending(client, alice)

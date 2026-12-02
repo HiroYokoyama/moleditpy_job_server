@@ -206,7 +206,7 @@ function saveSession() {
 function clearSession() {
   try {sessionStorage.removeItem(SESSION_KEY);} catch {}
   state.generation++;state.detailRequest++;state.accountsRequest++;state.accountRequest++;state.activityRequest++;state.browseRequest++;
-  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,jobs:null});$('#job-note').value='';
+  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,reservationEdited:false,jobs:null});$('#job-note').value='';$('#note-status').textContent='';
   $('#signin').hidden=false;$('#user-chip').hidden=true;$('#signout').hidden=true;$('#accounts-nav').hidden=true;$('#account-nav').hidden=true;$('#pause').hidden=true;
   if($('#reset-dialog').open)$('#reset-dialog').close();clearPasswordForms();
   for(const id of ['jobs-body','queue-body','users-body','devices-body','result-files','my-devices-body','browser-body','activity-body'])clearList($('#'+id));
@@ -484,7 +484,7 @@ async function detail(id,reset=true,{record=true}={}){
   $('#owner-controls').hidden=state.me?.role!=='admin'||job.state==='UPLOADING';
   $('#reservation-controls').hidden=state.me?.role!=='admin'||!['PENDING','RUNNING'].includes(job.state);
   if(reset)state.reservationEdited=false;
-  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;}
+  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;state.reservationMemory=$('#job-memory').value;}
   if(!$('#owner-controls').hidden)await ownerChoices(job,reset);if(!current())return;
   // Like the priority: a note being typed is not replaced by the periodic refresh.
   if(reset){state.noteEdited=false;$('#note-status').textContent='';}
@@ -510,11 +510,14 @@ async function detail(id,reset=true,{record=true}={}){
 $('#job-note').addEventListener('input',()=>{state.noteEdited=true;$('#note-status').textContent='Not saved';});
 $('#save-note').addEventListener('click',()=>safe(async()=>{
   const id=state.job,note=$('#job-note').value;
+  state.noteEdited=false;
   if(note.length>2000)throw new Error('A note can be at most 2000 characters.');
   $('#save-note').disabled=true;
   try {await api('POST','/jobs/'+id+'/note',{note});} finally {$('#save-note').disabled=false;}
   if(state.job!==id)return;
-  state.noteEdited=false;$('#note-status').textContent=note?'Saved':'Cleared';await detail(id,false);
+  // Typing during the save leaves the newer text unsaved, and says so.
+  if(state.noteEdited)return;
+  $('#note-status').textContent=note?'Saved':'Cleared';await detail(id,false);
 }));
 $('#refresh-detail').addEventListener('click',()=>safe(()=>detail(state.job,false)));
 $('#cancel-job').addEventListener('click',()=>safe(async()=>{if(!confirm('Stop this job and its child processes?'))return;await api('POST','/jobs/'+state.job+'/cancel');await detail(state.job,false);}));
@@ -547,7 +550,10 @@ for(const field of [$('#job-cpus'),$('#job-memory')])field.addEventListener('inp
 $('#set-reservation').addEventListener('click',()=>safe(async()=>{
   const job=state.jobInfo,id=state.job;
   if(state.me?.role!=='admin'||!job||job.id!==id||!['PENDING','RUNNING'].includes(job.state))return;
-  const cpus_per_task=Number($('#job-cpus').value),memory_mb=Math.round(Number($('#job-memory').value)*1024);
+  // The field shows GiB to one decimal; an untouched field keeps the exact megabytes,
+  // so correcting only the cores never moves the memory (or pushes it past the budget).
+  const cpus_per_task=Number($('#job-cpus').value);
+  const memory_mb=$('#job-memory').value===state.reservationMemory?job.spec.resources.memory_mb:Math.round(Number($('#job-memory').value)*1024);
   if(!Number.isInteger(cpus_per_task)||cpus_per_task<0||!Number.isFinite(memory_mb)||memory_mb<0)throw new Error('Enter a whole number of cores and a memory size of 0 or more.');
   $('#set-reservation').disabled=true;
   try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb});} finally {$('#set-reservation').disabled=false;}

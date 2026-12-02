@@ -13,11 +13,11 @@ record, so they are already there when you sign in or reload. The record is kept
 memory only: restarting the server starts it again, and the time it was down shows as a gap.
 
 Each job has a **No.**: its place among all jobs on the server, oldest first, the same in
-every user's list and on every page. Click a column heading in **Jobs** to sort the page
+every user's list and on every page (so gaps in your own numbers reflect other users' jobs). Click a column heading in **Jobs** to sort the page
 by it; click again to reverse. The list starts newest first.
 
 Every job can carry a **Note**: free text of up to 2000 characters, for whatever you want
-to keep with the job. Enter it in **Submit a job**, or change it later in the job's details
+to keep with the job. Enter it when you submit a job (**New job**), or change it later in the job's details
 with **Save note**; its owner and administrators can change it in any state, finished jobs
 included. The note appears in the jobs list, in the job's details and in **Shared queue**,
 so everyone signed in can read it — leave out anything they should not see. The server

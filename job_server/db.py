@@ -74,6 +74,8 @@ class Database:
             self.connection.execute(
                 "CREATE INDEX IF NOT EXISTS job_queue ON jobs(state,force_run DESC,priority DESC,created_at,id)"
             )
+            # Job lists and their numbers order every job by submission time.
+            self.connection.execute("CREATE INDEX IF NOT EXISTS job_created ON jobs(created_at,id)")
             self.connection.execute(
                 "INSERT OR IGNORE INTO metadata VALUES ('server_id',?)", (str(uuid.uuid4()),)
             )
