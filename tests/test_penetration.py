@@ -674,6 +674,7 @@ def test_password_guessing_is_capped_and_forwarded_headers_do_not_reset_it(clien
 QUEUE_NEIGHBOUR = [
     ("GET", "/jobs/{job}"), ("GET", "/jobs/{job}/log"), ("GET", "/jobs/{job}/files"),
     ("GET", "/jobs/{job}/archive"), ("GET", "/jobs/{job}/uploads"), ("POST", "/jobs/{job}/cancel"),
+    ("POST", "/jobs/{job}/note"),
     ("GET", "/browse?path={job}"), ("POST", "/admin/jobs/{job}/priority"),
     ("POST", "/admin/jobs/{job}/force-run"), ("POST", "/admin/jobs/{job}/owner"),
 ]
@@ -697,8 +698,8 @@ def test_shared_queue_gives_a_neighbour_nothing_to_act_on(client, alice):
     own, other = response.json()["waiting"]
     assert own["job_id"] == mine and other["job_id"] is None
     assert other["name"] == HOSTILE_NAME  # carried as data; the page writes it as text
-    allowed = {"job_id", "name", "owner", "mine", "cpus", "memory_mb", "priority", "position",
-               "display_state", "force_run"}
+    allowed = {"job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "priority",
+               "position", "display_state", "force_run"}
     assert set(own) == allowed and set(other) == allowed
     detail = client.get(f"{API}/jobs/{mine}", headers=alice["headers"]).json()
     assert detail["queue_ahead"] == 0 and "username" not in detail
@@ -709,12 +710,18 @@ def test_job_seen_in_the_queue_is_still_out_of_reach(client, alice, method, path
     bob, _, theirs = waiting_neighbours(client, alice)
     body = None
     if method == "POST":
-        body = {"user_id": alice["user"]["id"]} if path.endswith("/owner") else {"priority": 9, "force_run": True}
+        body = (
+            {"user_id": alice["user"]["id"]} if path.endswith("/owner")
+            else {"note": "alice was here"} if path.endswith("/note")
+            else {"priority": 9, "force_run": True}
+        )
     response = call(client, method, path.format(job=theirs), alice["headers"], body)
     assert response.status_code == (403 if "/admin/" in path else 404)
     row = client.app.state.db.one("SELECT state,priority,force_run,owner_id FROM jobs WHERE id=?", (theirs,))
     assert (row["state"], row["priority"], row["force_run"]) == ("PENDING", 0, 0)
     assert row["owner_id"] == bob["user"]["id"]
+    spec = client.app.state.db.one("SELECT spec FROM jobs WHERE id=?", (theirs,))["spec"]
+    assert "alice was here" not in spec
 
 
 @pytest.mark.parametrize("query", [

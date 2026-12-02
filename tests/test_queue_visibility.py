@@ -52,7 +52,7 @@ def test_the_queue_names_owners_and_jobs_but_keeps_details_private(client, alice
     assert second["job_id"] is None
     assert "secret-program" not in str(listed)
     assert set(second) == {
-        "job_id", "name", "owner", "mine", "cpus", "memory_mb", "priority",
+        "job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "priority",
         "position", "display_state", "force_run",
     }
 

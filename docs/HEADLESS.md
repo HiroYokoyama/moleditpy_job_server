@@ -59,7 +59,8 @@ moleditpy-job-server drain && moleditpy-job-server start
 | `queue [show\|pause\|resume]` | Show the queue, or keep waiting jobs from starting and let them start again |
 | `jobs [list] [--all] [--state S]` | Your jobs, or everyone's (administrator) |
 | `jobs show\|log\|cancel\|hold\|release JOB` | One job's details or log (`-f` to follow), cancel it, hold or release it |
-| `jobs priority\|resources\|owner\|force-run\|mark-lost JOB ...` | The administrator's job controls, as in the window |
+| `jobs note JOB TEXT` | Replace a job's note (`""` clears it); its owner or an administrator |
+| `jobs priority\|resources\|owner\|force-run\|mark-lost JOB ...` | The administrator's job controls, as in the window; `resources` works on a running job too |
 | `jobs move-finished` | Queue finished jobs for the finished-jobs folder |
 | `users [list\|add\|disable\|enable\|delete\|role\|password]` | Manage accounts (administrator); passwords are asked for |
 | `devices [list\|revoke ID]` | Registered devices, and revoking one (administrator) |

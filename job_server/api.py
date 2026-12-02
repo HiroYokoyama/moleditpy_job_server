@@ -24,7 +24,7 @@ from .instance import InstanceLock
 from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
 from .schemas import (
-    Challenge, Enrollment, ForceRun, Hold, JobResources, JobSpec, Login, OwnerChange, PasswordChange, PasswordReset, Pause,
+    Challenge, Enrollment, ForceRun, Hold, JobResources, JobSpec, Login, NoteChange, OwnerChange, PasswordChange, PasswordReset, Pause,
     Priority, RoleChange, Token, UserCreate,
 )
 from .settings import Settings, pc_description
@@ -264,6 +264,9 @@ def create_app(settings=None, dispatch=True):
                 "change_owner",
                 "job_folders",
                 "password_change",
+                "job_notes",
+                "job_numbers",
+                "edit_running_resources",
             ],
             "max_chunk_bytes": settings.max_chunk_bytes,
             "resources": scheduler.resources(),
@@ -346,13 +349,12 @@ def create_app(settings=None, dispatch=True):
         p=Depends(principal), offset: int = Query(0, ge=0, le=2**63 - 1),
         limit: int = Query(100, ge=1, le=1000)
     ):
-        return [
-            jobs.public(job)
-            for job in db.rows(
-                "SELECT * FROM jobs WHERE owner_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+        return jobs.numbered(
+            db.rows(
+                "SELECT * FROM jobs WHERE owner_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
                 (p["user_id"], limit, offset),
             )
-        ]
+        )
 
     @app.get(prefix + "/browse")
     def browse_folders(
@@ -422,6 +424,24 @@ def create_app(settings=None, dispatch=True):
                 reject(409, "job_not_pending", "Only a waiting job can be held or released")
             c.execute("UPDATE jobs SET held=? WHERE id=?", (int(body.held), job_id))
             db.event(c, "job_hold_changed", p["user_id"], job_id, held=body.held)
+        return jobs.public(jobs.authorize(job_id, p))
+
+    @app.post(prefix + "/jobs/{job_id}/note")
+    def set_note(job_id: str, body: NoteChange, p=Depends(principal)):
+        """Replace a job's note, such as a revised expected run time; its owner or an administrator.
+
+        Any state: a note is only read by people, so a finished job may be
+        annotated too.
+        """
+        with db.transaction() as c:
+            p = auth.current(p)
+            job = jobs.authorize(job_id, p)
+            spec = json.loads(job["spec"])
+            previous = spec.get("note", "")
+            spec["note"] = body.note
+            c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
+            db.event(c, "job_note_changed", p["user_id"], job_id,
+                     previous=previous, note=body.note)
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/jobs/{job_id}/cancel", status_code=202)
@@ -537,12 +557,11 @@ def create_app(settings=None, dispatch=True):
         p=Depends(admin), offset: int = Query(0, ge=0, le=2**63 - 1),
         limit: int = Query(100, ge=1, le=1000)
     ):
-        return [
-            jobs.public(job)
-            for job in db.rows(
-                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset)
+        return jobs.numbered(
+            db.rows(
+                "SELECT * FROM jobs ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", (limit, offset)
             )
-        ]
+        )
 
     @app.get(prefix + "/admin/users")
     def users(p=Depends(admin)):
@@ -614,12 +633,19 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/admin/jobs/{job_id}/resources")
     def job_resources(job_id: str, body: JobResources, p=Depends(admin)):
-        """Change what a waiting job reserves. It still has to fit the server's budget."""
+        """Change what a waiting or running job reserves, such as to correct a mistaken request.
+
+        Each value must still fit the server's budget. For a running job the
+        new reservation counts at once — it is bookkeeping only (enforcement
+        is advisory), so the process itself is not touched — and raising it
+        may leave the running jobs over the budget for a while, as a forced
+        job can; waiting jobs then hold back until enough is free.
+        """
         with db.transaction() as c:
             auth.admin(p)
             job = jobs.authorize(job_id, p)
-            if job["state"] != "PENDING":
-                reject(409, "job_not_pending", "Only committed pending jobs can change their reservation")
+            if job["state"] not in {"PENDING", "RUNNING"}:
+                reject(409, "job_not_active", "Only a waiting or running job can change its reservation")
             if body.cpus_per_task > settings.cpus or body.memory_mb > settings.memory_mb:
                 reject(422, "unsupported_resources", "The reservation exceeds the server's CPU or memory budget")
             spec = json.loads(job["spec"])
@@ -627,7 +653,7 @@ def create_app(settings=None, dispatch=True):
             spec["resources"].update(cpus_per_task=body.cpus_per_task, memory_mb=body.memory_mb)
             c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
             db.event(c, "job_resources_changed", p["user_id"], job_id,
-                     previous=previous, resources=spec["resources"])
+                     previous=previous, resources=spec["resources"], state=job["state"])
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/admin/jobs/{job_id}/owner")

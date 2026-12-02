@@ -58,6 +58,7 @@ from ..client import ClientError, JobServerClient
 from .units import MB_PER_GB, GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
+from ..schemas import NOTE_MAX
 from ..settings import Settings, pc_description, pc_resources, pc_size_label
 
 
@@ -176,6 +177,64 @@ STATE_COLORS = {
 
 
 TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "CANCELED", "LOST"}
+
+#: The job table's columns, left to right. Code finds a column by name, so
+#: adding one does not shift what another reads.
+JOB_COLUMNS = (
+    "No.", "Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Note",
+    "Job ID", "Submitted (local)",
+)
+JOB_COLUMN = {name: index for index, name in enumerate(JOB_COLUMNS)}
+#: Item data role holding the value a column sorts by, when its text would sort wrongly.
+SORT_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+class Sortable(str):
+    """A table cell's text that sorts by ``key`` instead, such as "1.5 GiB" by its bytes."""
+
+    def __new__(cls, text, key):
+        value = super().__new__(cls, text)
+        value.key = key
+        return value
+
+
+class SortItem(QTableWidgetItem):
+    """Sorts by SORT_ROLE when both cells have one; a cell without one sorts as larger."""
+
+    def __lt__(self, other):
+        mine, theirs = self.data(SORT_ROLE), other.data(SORT_ROLE)
+        if mine is not None and theirs is not None:
+            return mine < theirs
+        if mine is not None or theirs is not None:
+            return mine is not None
+        return self.text().casefold() < other.text().casefold()
+
+
+def note_cell(note):
+    """A note in one table cell: its first line; the whole note is the tooltip."""
+    text = (note or "").strip()
+    return text.splitlines()[0] if text else ""
+
+
+def elapsed_seconds(job, now):
+    started, ended = job.get("started_at"), job.get("ended_at")
+    if not isinstance(started, (int, float)) or isinstance(started, bool):
+        return None
+    end = ended if isinstance(ended, (int, float)) and not isinstance(ended, bool) else now
+    return max(0, int(end - started))
+
+
+def reserved_key(job):
+    resources = (job.get("spec") or {}).get("resources") or {}
+    cores = resources.get("cpus_per_task")
+    if not isinstance(cores, int) or isinstance(cores, bool):
+        return None
+    memory = resources.get("memory_mb")
+    return (cores, memory if isinstance(memory, (int, float)) and not isinstance(memory, bool) else 0)
+
+
+def number_key(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def reserved_text(job):
@@ -351,6 +410,7 @@ class Dashboard(QDialog):
         self.folder_action = action(queue, f"Open job folder in {FILE_MANAGER}", self.open_job_folder)
         self.copy_job_action = action(queue, "Copy job ID", self.copy_job_id)
         queue.addSeparator()
+        self.note_action = action(queue, "Edit note...", self.edit_note)
         self.priority_action = action(queue, "Set priority...", self.set_priority)
         self.resources_action = action(queue, "Change reserved cores and memory...", self.change_resources)
         self.hold_action = action(queue, "Hold (keep from starting)", lambda: self.hold(True))
@@ -514,17 +574,21 @@ class Dashboard(QDialog):
         self.newer_jobs.setEnabled(False)
         self.older_jobs.setEnabled(False)
         layout.addLayout(filters)
-        self.jobs = QTableWidget(0, 9)
-        self.jobs.setHorizontalHeaderLabels(
-            ["Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Job ID", "Submitted (local)"]
-        )
+        self.jobs = QTableWidget(0, len(JOB_COLUMNS))
+        self.jobs.setHorizontalHeaderLabels(list(JOB_COLUMNS))
         self.jobs.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.jobs.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.jobs.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.jobs.verticalHeader().setVisible(False)
         self.jobs.verticalHeader().setDefaultSectionSize(34)
-        self._table_layout(self.jobs, (220, 110, 110, 70, 130, 90, 90, 270, 170))
-        self.jobs.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._table_layout(self.jobs, (56, 220, 100, 110, 70, 130, 90, 90, 260, 270, 170))
+        # Fixed widths the user can drag; a stretched name was squeezed to a few
+        # letters once the note column took its share. The table scrolls instead.
+        # Click a heading to sort; numbers, sizes and times sort by value. The
+        # newest job comes first until the user picks another order.
+        self.jobs.setSortingEnabled(True)
+        self.jobs.horizontalHeader().setSortIndicatorShown(True)
+        self.jobs.sortItems(JOB_COLUMN["No."], Qt.SortOrder.DescendingOrder)
         self.jobs.setShowGrid(False)
         self.jobs.itemSelectionChanged.connect(self._update_job_actions)
         self.jobs.cellDoubleClicked.connect(lambda *_: self.open_job_details())
@@ -681,7 +745,7 @@ class Dashboard(QDialog):
         """What a right-click offers for the current row; None draws a separator."""
         if table is self.jobs:
             return [
-                self.detail_action, self.folder_action, self.copy_job_action, None,
+                self.detail_action, self.folder_action, self.copy_job_action, self.note_action, None,
                 self.priority_action, self.resources_action, self.hold_action, self.release_action,
                 self.force_action, self.unforce_action, self.owner_action, None,
                 self.cancel_action, self.lost_action,
@@ -1288,15 +1352,20 @@ class Dashboard(QDialog):
             self.fill(
                 self.jobs,
                 [
-                    (j["spec"]["name"], usernames.get(j["owner_id"], "(deleted user)"),
+                    (Sortable(str(j.get("number") or ""), number_key(j.get("number"))),
+                     j["spec"]["name"], usernames.get(j["owner_id"], "(deleted user)"),
                      j["display_state"] + (" · force requested" if j.get("force_run") else "")
                      + (" · needs recheck" if self._stuck(j) else ""),
-                     j.get("priority", 0), reserved_text(j), byte_size(j.get("disk_bytes")),
-                     elapsed_text(j, now), j["id"],
-                     self.timestamp(j.get("created_at")))
+                     Sortable(str(j.get("priority", 0)), number_key(j.get("priority", 0))),
+                     Sortable(reserved_text(j), reserved_key(j)),
+                     Sortable(byte_size(j.get("disk_bytes")), number_key(j.get("disk_bytes"))),
+                     Sortable(elapsed_text(j, now), elapsed_seconds(j, now)),
+                     note_cell(j["spec"].get("note")), j["id"],
+                     Sortable(self.timestamp(j.get("created_at")), j.get("created_at")))
                     for j in data["jobs"]
                 ], identifiers=[j["id"] for j in data["jobs"]],
             )
+            self._note_tooltips()
             self._color_states()
             self._apply_job_filter()
             self._update_job_actions()
@@ -1417,9 +1486,23 @@ class Dashboard(QDialog):
         gauge.setKnown(share is not None)
         gauge.setColor(color)
 
+    def _note_tooltips(self):
+        """The whole note on hover, since the cell shows only its first line."""
+        column = JOB_COLUMN["Note"]
+        for row in range(self.jobs.rowCount()):
+            first, item = self.jobs.item(row, 0), self.jobs.item(row, column)
+            if first is None or item is None:
+                continue
+            record = self.job_records.get(first.data(Qt.ItemDataRole.UserRole), {})
+            note = ((record.get("spec") or {}).get("note") or "").strip()
+            # Qt renders text that looks like HTML as rich text; a note is plain text.
+            item.setToolTip(
+                f"<p style='white-space:pre-wrap'>{escape(note, quote=False)}</p>" if note else ""
+            )
+
     def _color_states(self):
         for row in range(self.jobs.rowCount()):
-            item = self.jobs.item(row, 2)
+            item = self.jobs.item(row, JOB_COLUMN["State"])
             color = STATE_COLORS.get(item.text().split(" ", 1)[0]) if item else None
             if color:
                 item.setForeground(QBrush(QColor(color)))
@@ -1443,7 +1526,8 @@ class Dashboard(QDialog):
         for row in range(self.jobs.rowCount()):
             cells = [self.jobs.item(row, column) for column in range(self.jobs.columnCount())]
             text = " ".join(cell.text() for cell in cells if cell is not None).casefold()
-            state = cells[2].text().split(" ", 1)[0] if cells[2] is not None else ""
+            state_cell = cells[JOB_COLUMN["State"]]
+            state = state_cell.text().split(" ", 1)[0] if state_cell is not None else ""
             self.jobs.setRowHidden(
                 row,
                 (states is not None and state not in states) or not all(word in text for word in words),
@@ -1539,7 +1623,9 @@ class Dashboard(QDialog):
             for row, values in enumerate(rows):
                 identifier = identifiers[row] if identifiers is not None else str(values[0])
                 for column, value in enumerate(values):
-                    item = QTableWidgetItem(str(value))
+                    item = SortItem(str(value))
+                    if isinstance(value, Sortable) and value.key is not None:
+                        item.setData(SORT_ROLE, value.key)
                     if column == 0:
                         item.setData(Qt.ItemDataRole.UserRole, identifier)
                     table.setItem(row, column, item)
@@ -2391,7 +2477,11 @@ class Dashboard(QDialog):
             and record.get("state", record.get("display_state")) not in TERMINAL_STATES
         )
         self.priority_action.setEnabled(pending)
-        self.resources_action.setEnabled(pending)
+        self.note_action.setEnabled(identifier is not None)
+        # A running job's reservation can be corrected too, such as a mistaken core count.
+        self.resources_action.setEnabled(
+            pending or record.get("state", record.get("display_state")) == "RUNNING"
+        )
         self.hold_action.setEnabled(pending and not held)
         self.release_action.setEnabled(pending and held)
         self.force_action.setEnabled(pending and not record.get("force_run", False))
@@ -2435,9 +2525,12 @@ class Dashboard(QDialog):
         dialog = QDialog(self)
         dialog.setWindowTitle("Change reserved cores and memory")
         form = QFormLayout(dialog)
+        running = self.job_records.get(identifier, {}).get("state") == "RUNNING"
         form.addRow(QLabel(
-            "What this waiting job takes from the server's budget while it runs. "
-            "0 and 0 suit a job that only waits for something else."
+            ("What this running job takes from the server's budget. The change counts at once; "
+             "the running process itself is not touched. " if running else
+             "What this waiting job takes from the server's budget while it runs. ")
+            + "0 and 0 suit a job that only waits for something else."
         ))
         cores = FocusSpinBox()
         cores.setRange(0, max(self.settings.cpus, 1))
@@ -2458,6 +2551,25 @@ class Dashboard(QDialog):
             lambda: self.client.request("POST", f"/admin/jobs/{identifier}/resources", body),
             lambda _: self.refresh(),
             success_message="Reservation changed.",
+        )
+
+    def edit_note(self):
+        identifier = self.selected(self.jobs)
+        if identifier is None or not self.require_admin_registration():
+            return
+        current = (self.job_records.get(identifier, {}).get("spec") or {}).get("note") or ""
+        text, accepted = QInputDialog.getMultiLineText(
+            self, "Edit note", "Free text kept with this job and shown in the shared queue:", current
+        )
+        if not accepted or text == current:
+            return
+        if len(text) > NOTE_MAX:
+            self.message.setText(f"A note can be at most {NOTE_MAX} characters.")
+            return
+        self.task(
+            lambda: self.client.request("POST", f"/jobs/{identifier}/note", {"note": text}),
+            lambda _: self.refresh(),
+            success_message="Note saved." if text else "Note cleared.",
         )
 
     def hold(self, value=True):
