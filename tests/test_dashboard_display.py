@@ -770,7 +770,7 @@ def _many_jobs(count, state="PENDING"):
     from job_server.ui.dashboard import Sortable
 
     rows = [
-        (Sortable(str(count - n), count - n), f"job {n}", "", "alice", state, 0, "—", "—", "—", f"id-{n}", "—")
+        (Sortable(str(count - n), count - n), f"job {n}", "alice", state, 0, "—", "—", "—", "", f"id-{n}", "—")
         for n in range(count)
     ]
     return rows, [f"id-{n}" for n in range(count)]
@@ -954,7 +954,8 @@ def _column(dashboard, name):
 def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN, JOB_COLUMNS
 
-    assert JOB_COLUMNS[:3] == ("No.", "Name", "Note")
+    assert JOB_COLUMNS[:2] == ("No.", "Name")
+    assert JOB_COLUMNS.index("Note") + 1 == JOB_COLUMNS.index("Job ID")
     jobs = [_job_reply(2, "second", spec={"name": "second", "note": "about 3 h\nthen check",
                                             "resources": {"cpus_per_task": 1, "memory_mb": 512}}),
             _job_reply(10, "tenth"), _job_reply(1, "first")]

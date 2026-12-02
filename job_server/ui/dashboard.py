@@ -181,7 +181,7 @@ TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "CANCELED", "LOST"}
 #: The job table's columns, left to right. Code finds a column by name, so
 #: adding one does not shift what another reads.
 JOB_COLUMNS = (
-    "No.", "Name", "Note", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed",
+    "No.", "Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Note",
     "Job ID", "Submitted (local)",
 )
 JOB_COLUMN = {name: index for index, name in enumerate(JOB_COLUMNS)}
@@ -581,8 +581,9 @@ class Dashboard(QDialog):
         self.jobs.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.jobs.verticalHeader().setVisible(False)
         self.jobs.verticalHeader().setDefaultSectionSize(34)
-        self._table_layout(self.jobs, (56, 220, 260, 100, 110, 70, 130, 90, 90, 270, 170))
-        self.jobs.horizontalHeader().setSectionResizeMode(JOB_COLUMN["Name"], QHeaderView.ResizeMode.Stretch)
+        self._table_layout(self.jobs, (56, 220, 100, 110, 70, 130, 90, 90, 260, 270, 170))
+        # Fixed widths the user can drag; a stretched name was squeezed to a few
+        # letters once the note column took its share. The table scrolls instead.
         # Click a heading to sort; numbers, sizes and times sort by value. The
         # newest job comes first until the user picks another order.
         self.jobs.setSortingEnabled(True)
@@ -1352,14 +1353,14 @@ class Dashboard(QDialog):
                 self.jobs,
                 [
                     (Sortable(str(j.get("number") or ""), number_key(j.get("number"))),
-                     j["spec"]["name"], note_cell(j["spec"].get("note")),
-                     usernames.get(j["owner_id"], "(deleted user)"),
+                     j["spec"]["name"], usernames.get(j["owner_id"], "(deleted user)"),
                      j["display_state"] + (" · force requested" if j.get("force_run") else "")
                      + (" · needs recheck" if self._stuck(j) else ""),
                      Sortable(str(j.get("priority", 0)), number_key(j.get("priority", 0))),
                      Sortable(reserved_text(j), reserved_key(j)),
                      Sortable(byte_size(j.get("disk_bytes")), number_key(j.get("disk_bytes"))),
-                     Sortable(elapsed_text(j, now), elapsed_seconds(j, now)), j["id"],
+                     Sortable(elapsed_text(j, now), elapsed_seconds(j, now)),
+                     note_cell(j["spec"].get("note")), j["id"],
                      Sortable(self.timestamp(j.get("created_at")), j.get("created_at")))
                     for j in data["jobs"]
                 ], identifiers=[j["id"] for j in data["jobs"]],

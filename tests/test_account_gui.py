@@ -297,8 +297,8 @@ def test_job_filter_hides_rows_by_text_and_state(dashboard):
     from job_server.ui.dashboard import Sortable
 
     dashboard.fill(dashboard.jobs, [
-        (Sortable("2", 2), "opt", "", "alice", "RUNNING", 0),
-        (Sortable("1", 1), "freq", "", "bob", "FAILED", 0),
+        (Sortable("2", 2), "opt", "alice", "RUNNING", 0),
+        (Sortable("1", 1), "freq", "bob", "FAILED", 0),
     ], ["id-1", "id-2"])
     # The list opens on what is still to happen: finished and failed jobs hidden.
     assert dashboard.job_filter.currentText() == "Running and waiting"
