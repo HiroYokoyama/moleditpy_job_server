@@ -42,7 +42,7 @@ class JobDetailDialog(QDialog):
         form = QFormLayout()
         self.values = {}
         for key, title in (
-            ("name", "Name"), ("state", "State"), ("owner", "Owner"), ("id", "Job ID"),
+            ("name", "Name"), ("note", "Note"), ("state", "State"), ("owner", "Owner"), ("id", "Job ID"),
             ("priority", "Priority"), ("force", "Force run"), ("resources", "Resources"),
             ("dependency", "After job"), ("exit", "Exit code"),
         ):
@@ -148,7 +148,7 @@ class JobDetailDialog(QDialog):
             resources = spec.get("resources", {})
             dependency = spec.get("after_job")
             values = {
-                "name": spec.get("name", "—"), "state": job.get("display_state", job["state"]),
+                "name": spec.get("name", "—"), "note": spec.get("note") or "—", "state": job.get("display_state", job["state"]),
                 "owner": owner, "id": job["id"], "priority": job.get("priority", 0),
                 "force": "Requested; dependencies still apply" if job.get("force_run") else "Not requested",
                 "resources": f"CPU {resources.get('cpus_per_task', '—')} · Memory {gb(resources.get('memory_mb'))} GiB · Wall time {resources.get('walltime_seconds', '—')} s",
