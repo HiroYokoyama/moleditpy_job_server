@@ -585,6 +585,7 @@ def cmd_queue(args, settings):
             ("Job", lambda r: _short(r["job_id"]) or "-"), ("Name", lambda r: r["name"]),
             ("Owner", lambda r: r["owner"]), ("CPUs", lambda r: r["cpus"]),
             ("Memory", lambda r: _mb(r["memory_mb"])), ("Started", lambda r: _time(r["started_at"])),
+            ("Note", lambda r: _one_line(r.get("note", ""))),
         ])
     print(f"\nWaiting ({len(queue['waiting'])}):")
     if queue["waiting"]:
@@ -593,7 +594,7 @@ def cmd_queue(args, settings):
             ("Name", lambda r: r["name"]), ("Owner", lambda r: r["owner"]),
             ("State", lambda r: r["display_state"] + (" FORCE" if r["force_run"] else "")),
             ("Priority", lambda r: r["priority"]), ("CPUs", lambda r: r["cpus"]),
-            ("Memory", lambda r: _mb(r["memory_mb"])),
+            ("Memory", lambda r: _mb(r["memory_mb"])), ("Note", lambda r: _one_line(r.get("note", ""))),
         ])
     return 0
 
@@ -624,6 +625,12 @@ def _resolve_job(client, text):
     return matches[0]
 
 
+def _one_line(text, width=40):
+    """A note as one short table cell: its first line, shortened."""
+    line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
+    return line if len(line) <= width else line[: width - 1] + "…"
+
+
 def _user_names(client):
     try:
         return {user["id"]: user["username"] for user in _request(client, "GET", "/admin/users")}
@@ -635,7 +642,8 @@ def _print_job(job):
     spec = job.get("spec", {})
     resources = spec.get("resources", {})
     fields = [
-        ("ID", job["id"]), ("Name", spec.get("name", "")),
+        ("ID", job["id"]), ("Number", job.get("number")), ("Name", spec.get("name", "")),
+        ("Note", spec.get("note", "")),
         ("State", job.get("display_state", job["state"])), ("Reason", job.get("reason", "")),
         ("Priority", job.get("priority")), ("Held", "yes" if job.get("held") else "no"),
         ("Force run", "yes" if job.get("force_run") else "no"),
@@ -662,11 +670,13 @@ def cmd_jobs(args, settings):
             return 0
         names = _user_names(client) if args.all else {}
         columns = [
+            ("No.", lambda j: j.get("number") or ""),
             ("Job", lambda j: _short(j["id"])), ("Name", lambda j: j["spec"].get("name", "")),
             ("State", lambda j: j.get("display_state", j["state"])),
             ("CPUs", lambda j: j["spec"]["resources"]["cpus_per_task"]),
             ("Memory", lambda j: _mb(j["spec"]["resources"]["memory_mb"])),
             ("Created", lambda j: _time(j["created_at"])), ("Ended", lambda j: _time(j["ended_at"])),
+            ("Note", lambda j: _one_line(j["spec"].get("note", ""))),
         ]
         if args.all:
             columns.insert(2, ("Owner", lambda j: names.get(j["owner_id"], _short(j["owner_id"]))))
@@ -695,6 +705,10 @@ def cmd_jobs(args, settings):
         _confirm(f"Cancel job {_short(job_id)}?", args)
         _request(client, "POST", route + "/cancel")
         print(f"Cancellation of job {_short(job_id)} requested.")
+        return 0
+    if action == "note":
+        _request(client, "POST", route + "/note", {"note": args.text})
+        print(f"Job {_short(job_id)} note " + ("set." if args.text else "cleared."))
         return 0
     if action in {"hold", "release"}:
         _request(client, "POST", route + "/hold", {"held": action == "hold"})
@@ -931,10 +945,12 @@ def add_commands(sub):
     _parser(actions, "cancel", cmd_jobs, "cancel a job", [one, yes])
     _parser(actions, "hold", cmd_jobs, "keep a waiting job from starting", [one])
     _parser(actions, "release", cmd_jobs, "let a held job start", [one])
+    note = _parser(actions, "note", cmd_jobs, "replace a job's note (\"\" clears it)", [one])
+    note.add_argument("text", help="free text, up to 2000 characters")
     priority = _parser(actions, "priority", cmd_jobs, "set a waiting job's priority", [one])
     priority.add_argument("priority", type=int, help="-1000 to 1000; higher starts first")
     resources = _parser(actions, "resources", cmd_jobs,
-                        "change what a waiting job reserves", [one])
+                        "change what a waiting or running job reserves", [one])
     resources.add_argument("--cpus", type=int)
     resources.add_argument("--memory-mb", type=int)
     owner = _parser(actions, "owner", cmd_jobs, "give a job to another user", [one])

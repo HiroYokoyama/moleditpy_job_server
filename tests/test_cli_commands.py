@@ -179,6 +179,8 @@ def fake(monkeypatch, tmp_path):
     (["jobs", "cancel", JOB[:6], "-y"], ("POST", f"/jobs/{JOB}/cancel", None)),
     (["jobs", "hold", JOB], ("POST", f"/jobs/{JOB}/hold", {"held": True})),
     (["jobs", "release", JOB[:4]], ("POST", f"/jobs/{JOB}/hold", {"held": False})),
+    (["jobs", "note", JOB[:4], "about 2 h"], ("POST", f"/jobs/{JOB}/note", {"note": "about 2 h"})),
+    (["jobs", "note", JOB[:4], ""], ("POST", f"/jobs/{JOB}/note", {"note": ""})),
     (["jobs", "priority", JOB[:5], "7"], ("POST", f"/admin/jobs/{JOB}/priority", {"priority": 7})),
     (["jobs", "resources", JOB[:5], "--cpus", "4"],
      ("POST", f"/admin/jobs/{JOB}/resources", {"cpus_per_task": 4, "memory_mb": 512})),

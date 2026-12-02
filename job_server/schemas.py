@@ -5,6 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from .files import validate_path
 
 
+#: Longest job note accepted, in characters.
+NOTE_MAX = 2000
+
+
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -39,6 +43,9 @@ class JobSpec(Model):
     after_job: StrictStr | None = None
     chain_any: StrictBool = False
     auto_download: StrictBool = True
+    #: Free text, for whatever the submitter wants to record. Shown with the job
+    #: and in the shared queue; never executed or interpreted.
+    note: StrictStr = Field(default="", max_length=NOTE_MAX)
 
     @field_validator("files")
     @classmethod
@@ -54,7 +61,7 @@ class JobSpec(Model):
             known.add(path)
         return files
 
-    @field_validator("command", "name")
+    @field_validator("command", "name", "note")
     @classmethod
     def no_nul(cls, text):
         if "\0" in text:
@@ -121,6 +128,17 @@ class ForceRun(Model):
 
 class Hold(Model):
     held: StrictBool
+
+
+class NoteChange(Model):
+    note: StrictStr = Field(max_length=NOTE_MAX)
+
+    @field_validator("note")
+    @classmethod
+    def no_nul(cls, text):
+        if "\0" in text:
+            raise ValueError("NUL is forbidden")
+        return text
 
 
 class OwnerChange(Model):

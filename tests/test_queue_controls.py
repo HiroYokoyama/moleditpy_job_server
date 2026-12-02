@@ -371,7 +371,36 @@ def test_an_administrator_changes_a_waiting_job_reservation_within_the_budget(cl
                        json={"cpus_per_task": 1, "memory_mb": 1}).status_code == 403
     client.app.state.scheduler.tick()
     assert launches == [running, waiting]
-    assert change(client, admin, waiting, "resources", {"cpus_per_task": 1, "memory_mb": 1}).status_code == 409
+
+
+def test_an_administrator_corrects_a_running_job_reservation(client, admin, alice, launches):
+    settings = client.app.state.settings
+    settings.cpus, settings.memory_mb = 4, 4096
+    running = pending(client, alice, resources={"cpus_per_task": 1, "memory_mb": 512})
+    client.app.state.scheduler.tick()
+    assert launches == [running]
+    response = change(client, admin, running, "resources", {"cpus_per_task": 3, "memory_mb": 2048})
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "RUNNING"
+    usage = client.get("/api/v1/system/resources", headers=admin["headers"]).json()
+    assert (usage["reserved_cpus"], usage["reserved_memory_mb"]) == (3, 2048)
+    event = client.app.state.db.one(
+        "SELECT details FROM events WHERE event='job_resources_changed' AND job_id=?", (running,)
+    )
+    assert '"state": "RUNNING"' in event["details"]
+    # Still bounded by the budget, and only for administrators.
+    assert change(client, admin, running, "resources", {"cpus_per_task": 5, "memory_mb": 0}).status_code == 422
+    assert client.post(f"/api/v1/admin/jobs/{running}/resources", headers=alice["headers"],
+                       json={"cpus_per_task": 1, "memory_mb": 1}).status_code == 403
+
+
+@pytest.mark.parametrize("state", ["DONE", "FAILED", "CANCELLED", "LOST", "UPLOADING"])
+def test_a_finished_or_unsubmitted_job_keeps_its_reservation(client, admin, alice, state):
+    job = pending(client, alice)
+    with client.app.state.db.transaction() as c:
+        c.execute("UPDATE jobs SET state=? WHERE id=?", (state, job))
+    response = change(client, admin, job, "resources", {"cpus_per_task": 1, "memory_mb": 1})
+    assert response.status_code == 409
 
 
 def jobs_of(client, identity):

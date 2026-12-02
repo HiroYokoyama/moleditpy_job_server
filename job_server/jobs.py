@@ -29,6 +29,12 @@ _WAITING_LISTING = (
     "ORDER BY j.force_run DESC,j.priority DESC,j.created_at,j.id LIMIT 1000"
 )
 
+#: Each listed job's place among all jobs, oldest first (ties broken by id).
+_JOB_NUMBERS = (
+    "SELECT id,n FROM (SELECT id,ROW_NUMBER() OVER (ORDER BY created_at,id) AS n FROM jobs) "
+    "WHERE id IN (SELECT value FROM json_each(?))"
+)
+
 
 def work_directory(settings, work_root, job_id, staging=False, archive_path=""):
     if archive_path and not staging:
@@ -92,8 +98,8 @@ class Jobs:
     def queue(self, principal):
         """The shared queue as every signed-in user may see it.
 
-        Trusted users only share this server, so who is running or waiting
-        and under which job name is visible to all of them; commands, files
+        Trusted users only share this server, so who is running or waiting,
+        under which job name and with which note is visible to all of them; commands, files
         and output stay with each job's owner. Job IDs are given for one's
         own jobs only (an administrator sees all), since an ID is what
         every other request starts from.
@@ -106,6 +112,7 @@ class Jobs:
             return {
                 "job_id": row["id"] if mine or admin else None,
                 "name": spec["name"],
+                "note": spec.get("note", ""),
                 "owner": row["username"] or "(deleted user)",
                 "mine": mine,
                 "cpus": spec["resources"]["cpus_per_task"],
@@ -132,6 +139,18 @@ class Jobs:
             "running": running,
             "waiting": waiting,
         }
+
+    def numbered(self, rows):
+        """Public records, each with ``number``: its place among all jobs, oldest first.
+
+        The number is a server-wide count, the same in every user's list and
+        on every page, so "job 42" names one job for everyone sharing the queue.
+        """
+        numbers = {
+            row["id"]: row["n"]
+            for row in self.db.rows(_JOB_NUMBERS, (json.dumps([row["id"] for row in rows]),))
+        } if rows else {}
+        return [{**self.public(row), "number": numbers.get(row["id"])} for row in rows]
 
     def public(self, job):
         result = {k: v for k, v in job.items() if k not in {
