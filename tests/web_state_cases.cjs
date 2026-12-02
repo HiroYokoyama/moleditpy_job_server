@@ -372,9 +372,9 @@ async function sessionRestore() {
   assert.equal(signedOut.state.token,null);assert.equal(expired.size,0);
 }
 async function submittedAndCompleted() {
-  let status='PENDING';
-  const app=await application(async(url)=>{
-    if(url==='/api/v1/jobs')return response({id:'submitted'});
+  let status='PENDING',submitted=null;
+  const app=await application(async(url,options)=>{
+    if(url==='/api/v1/jobs'){submitted=JSON.parse(options.body);return response({id:'submitted'});}
     if(url.endsWith('/uploads'))return response([]);
     if(url.endsWith('/commit'))return response({});
     if(url==='/api/v1/queue')return response({running:[],waiting:[],paused:false});
@@ -388,12 +388,13 @@ async function submittedAndCompleted() {
   });
   signedIn(app);app.state.page=3;
   const field=value=>({value});
-  const form={querySelector:()=>({disabled:false}),elements:{files:{files:[]},name:field('submitted'),command:field('echo synthetic'),cpus:field('1'),memory:field('0.5'),walltime:field('60'),after:field(''),chain_any:{checked:false},globs:field('*.out')}};
+  const form={querySelector:()=>({disabled:false}),elements:{files:{files:[]},name:field('submitted'),note:field('about 5 min'),command:field('echo synthetic'),cpus:field('1'),memory:field('0.5'),walltime:field('60'),after:field(''),chain_any:{checked:false},globs:field('*.out')}};
   await app.get('#submit-form').listeners.submit({preventDefault(){},currentTarget:form});
+  assert.equal(submitted.note,'about 5 min','The note is sent with the job');
   assert.equal(app.state.page,0);assert.equal(app.state.job,'submitted');
-  assert.equal(app.get('#jobs-body').children[0].children[1].children[0].textContent,'PENDING');
+  assert.equal(app.get('#jobs-body').children[0].children[2].children[0].textContent,'PENDING');
   status='DONE';await app.call('refresh')();
-  assert.equal(app.get('#jobs-body').children[0].children[1].children[0].textContent,'DONE');
+  assert.equal(app.get('#jobs-body').children[0].children[2].children[0].textContent,'DONE');
   assert.equal(app.get('#running').textContent,0);
   assert.match(app.get('#detail-name').textContent,/DONE/);
   app.call('panel')('overview');await new Promise(done=>setImmediate(done));
@@ -412,7 +413,7 @@ async function queuedRefresh() {
   await app.call('refresh')();late.resolve(response([job('old')]));await first;
   await new Promise(done=>setImmediate(done));
   assert.equal(requests,2);
-  assert.equal(app.get('#jobs-body').children[0].children[1].children[0].textContent,'DONE');
+  assert.equal(app.get('#jobs-body').children[0].children[2].children[0].textContent,'DONE');
 }
 async function insecureContext() {
   const app=await application(async()=>response({}));
@@ -435,7 +436,7 @@ async function sharedQueue() {
   const other={job_id:null,owner:'bob',mine:false,cpus:2,memory_mb:1024,priority:0};
   const app=await application(async url=>{
     if(url==='/api/v1/queue')return response({paused:false,
-      running:[{...other,name:'bob running',started_at:1}],
+      running:[{...other,name:'bob running',note:'about 1 h',started_at:1}],
       waiting:[{...other,name:'bob waiting',position:1,display_state:'QUEUED',force_run:false},
         {job_id:'mine',owner:'alice',mine:true,name:'my calculation',cpus:1,memory_mb:512,priority:3,position:2,display_state:'QUEUED',force_run:false}]});
     if(url==='/api/v1/system/resources')return response({running:1,pending:2});
@@ -449,8 +450,10 @@ async function sharedQueue() {
   assert.deepEqual(rows.map(row=>row.children[1].textContent),['bob running','bob waiting','my calculation']);
   assert.equal(rows[2].className,'mine');assert.equal(rows[2].children[2].textContent,'alice (you)');
   // Only one's own job has an Open button.
-  assert.equal(rows[1].children[5].children.length,0);assert.equal(rows[2].children[5].children.length,1);
-  assert.match(app.get('#jobs-body').children[0].children[1].children[1].textContent,/1 ahead$/);
+  assert.equal(rows[1].children[6].children.length,0);assert.equal(rows[2].children[6].children.length,1);
+  // Everyone's note is shown in the shared queue.
+  assert.equal(rows[0].children[5].textContent,'about 1 h');
+  assert.match(app.get('#jobs-body').children[0].children[2].children[1].textContent,/1 ahead$/);
 }
 const JOB_A='00000000-0000-0000-0000-00000000000a', JOB_B='00000000-0000-0000-0000-00000000000b';
 function steadyServer(records,files={}) {

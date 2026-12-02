@@ -1,6 +1,6 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const state = {token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null};
+const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null};
 const encoder = new TextEncoder();
 async function digest(value) {
   if(globalThis.crypto?.subtle)return [...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -158,13 +158,14 @@ function renderQueue(queue) {
     cell(row,cores(entry.cpus)+' · '+gb(entry.memory_mb)+' GiB');
     const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+stateText.toLowerCase();badge.textContent=stateText;status.append(badge);
     if(entry.priority){const note=document.createElement('small');note.className='job-id';note.textContent='Priority '+entry.priority;status.append(note);}
+    cell(row,entry.note||'','job-note');
     const open=cell(row,'');if(entry.job_id)button(open,'Open',()=>detail(entry.job_id));
     rows.push(row);return name;
   };
   renderList($('#queue-body'),[queue.running,queue.waiting],()=>{
     for(const entry of queue.running)add(entry,'—','RUNNING');
     for(const entry of queue.waiting)add(entry,entry.position,entry.display_state);
-    if(!queue.running.length&&!queue.waiting.length){const row=document.createElement('tr');const empty=cell(row,'Nothing is running or waiting.','empty');empty.colSpan=6;rows.push(row);}
+    if(!queue.running.length&&!queue.waiting.length){const row=document.createElement('tr');const empty=cell(row,'Nothing is running or waiting.','empty');empty.colSpan=7;rows.push(row);}
     return rows;
   });
   const next=queue.waiting.find(entry=>entry.mine);
@@ -205,7 +206,7 @@ function saveSession() {
 function clearSession() {
   try {sessionStorage.removeItem(SESSION_KEY);} catch {}
   state.generation++;state.detailRequest++;state.accountsRequest++;state.accountRequest++;state.activityRequest++;state.browseRequest++;
-  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false});
+  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,jobs:null});$('#job-note').value='';
   $('#signin').hidden=false;$('#user-chip').hidden=true;$('#signout').hidden=true;$('#accounts-nav').hidden=true;$('#account-nav').hidden=true;$('#pause').hidden=true;
   if($('#reset-dialog').open)$('#reset-dialog').close();clearPasswordForms();
   for(const id of ['jobs-body','queue-body','users-body','devices-body','result-files','my-devices-body','browser-body','activity-body'])clearList($('#'+id));
@@ -387,17 +388,19 @@ async function refresh() {
     if(admin&&(!state.names||jobs.some(job=>!state.names[job.owner_id]))){
       state.names=Object.fromEntries((await api('GET','/admin/users')).map(user=>[user.id,user.username]));
     }
-    renderList($('#jobs-body'),jobs.map(job=>[job.id,job.spec.name,admin?state.names[job.owner_id]||null:null,job.display_state,job.priority,job.force_run,job.queue_ahead,job.spec.resources.cpus_per_task,job.spec.resources.memory_mb,job.created_at]),()=>{const rows=[];
-    for(const job of jobs){
+    state.jobs=jobs;
+    renderList($('#jobs-body'),[state.sort,jobs.map(job=>[job.id,job.number,job.spec.name,job.spec.note,admin?state.names[job.owner_id]||null:null,job.display_state,job.priority,job.force_run,job.queue_ahead,job.spec.resources.cpus_per_task,job.spec.resources.memory_mb,job.disk_bytes,job.created_at])],()=>{const rows=[];
+    for(const job of sortedJobs(jobs)){
       const row=document.createElement('tr');row.className='clickable';row.dataset.state=job.state;row.dataset.display=job.display_state;
       // The whole row opens the job, unless the click was on a button or ends a text selection.
       row.addEventListener('click',event=>{if(event.target?.closest?.('button')||String(globalThis.getSelection?.()||''))return;safe(()=>detail(job.id));});
+      cell(row,job.number??'','job-number');
       const name=cell(row,job.spec.name,'job-name');
       const id=document.createElement('small');id.className='job-id';id.textContent=(admin?(state.names[job.owner_id]||'(deleted user)')+' · ':'')+job.id;name.append(id);
       const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+job.display_state.toLowerCase();badge.textContent=job.display_state;status.append(badge);const priority=document.createElement('small');priority.className='job-id';priority.textContent='Priority '+(job.priority??0)+(job.force_run?' · Force requested':'')+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):'');status.append(priority);
-      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,date(job.created_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
+      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
     }
-    if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=6;rows.push(row);}
+    if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=8;rows.push(row);}
     return rows;});
     filterJobs();
     $('#previous-page').disabled=state.page===0;$('#next-page').disabled=jobs.length<50;$('#page-number').textContent='Page '+(state.page+1);
@@ -410,6 +413,16 @@ async function refresh() {
     }
   }
 }
+// Click a heading to sort this page; again to reverse. Newest first until then.
+const SORT_KEYS={number:job=>job.number??-1,name:job=>String(job.spec.name).toLowerCase(),state:job=>job.display_state,reserved:job=>[job.spec.resources.cpus_per_task,job.spec.resources.memory_mb],disk:job=>job.disk_bytes??-1,note:job=>String(job.spec.note||'').toLowerCase(),submitted:job=>job.created_at??0};
+function compareKeys(a,b){if(Array.isArray(a))return compareKeys(a[0],b[0])||compareKeys(a[1],b[1]);return a<b?-1:a>b?1:0;}
+function sortedJobs(jobs){const [key,direction]=state.sort,value=SORT_KEYS[key]||SORT_KEYS.number;return [...jobs].sort((a,b)=>direction*compareKeys(value(a),value(b))||compareKeys(b.created_at??0,a.created_at??0));}
+function showSort(){for(const heading of document.querySelectorAll('#jobs-head .sort')){if(heading.dataset.sort===state.sort[0])heading.setAttribute('aria-sort',state.sort[1]>0?'ascending':'descending');else heading.removeAttribute?.('aria-sort');}}
+for(const heading of document.querySelectorAll('#jobs-head .sort'))heading.addEventListener('click',()=>{
+  const key=heading.dataset.sort;state.sort=[key,state.sort[0]===key?-state.sort[1]:(['number','disk','submitted','reserved'].includes(key)?-1:1)];showSort();
+  if(state.jobs)safe(refresh);
+});
+showSort();
 const STATE_FILTERS={active:['UPLOADING','PENDING','RUNNING'],finished:['DONE','FAILED','CANCELLED','LOST'],problem:['FAILED','CANCELLED','LOST']};
 // The dashboard's "Running and waiting", matched on the displayed state as there.
 const DISPLAY_FILTERS={runningwaiting:['RUNNING','PENDING','QUEUED','BLOCKED','HELD','UPLOADING']};
@@ -439,7 +452,7 @@ $('#submit-form').addEventListener('submit',event=>{
     try{
       const fields=form.elements,files=[...fields.files.files],manifest=[];
       for(const file of files){$('#upload-progress').textContent='Verifying '+file.name+'…';manifest.push({path:file.name,size:file.size,sha256:await digest(await file.arrayBuffer())});}
-      const spec={name:fields.name.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value)},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
+      const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value)},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
       const fingerprint=await digest(encoder.encode(JSON.stringify(spec)));
       requireSession(generation);
       const prior=JSON.parse(sessionStorage.getItem('pending-submit')||'null');
@@ -469,7 +482,13 @@ async function detail(id,reset=true,{record=true}={}){
   $('#hold-job').hidden=job.state!=='PENDING';$('#hold-job').textContent=job.held?'Release hold':'Hold';
   $('#hold-job').disabled=state.queueBusy;
   $('#owner-controls').hidden=state.me?.role!=='admin'||job.state==='UPLOADING';
+  $('#reservation-controls').hidden=state.me?.role!=='admin'||!['PENDING','RUNNING'].includes(job.state);
+  if(reset)state.reservationEdited=false;
+  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;}
   if(!$('#owner-controls').hidden)await ownerChoices(job,reset);if(!current())return;
+  // Like the priority: a note being typed is not replaced by the periodic refresh.
+  if(reset){state.noteEdited=false;$('#note-status').textContent='';}
+  if(!state.noteEdited&&document.activeElement!==$('#job-note'))$('#job-note').value=job.spec.note||'';
   $('#force-job').textContent=job.force_run?'Cancel force request':'Force run…';
   $('#force-job').disabled=$('#set-priority').disabled=state.queueBusy;
   setText($('#detail-name'),job.spec.name+' · '+job.display_state+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):''));setText($('#detail-id'),id);
@@ -488,6 +507,15 @@ async function detail(id,reset=true,{record=true}={}){
   if(!current())return;
   renderList($('#result-files'),[id,files],()=>files.map(entry=>{const row=document.createElement('li');const name=document.createElement('span');name.textContent=entry.path;const size=document.createElement('small');size.textContent=entry.size.toLocaleString()+' bytes';name.append(size);row.append(name);button(row,'Download',()=>download(id,entry));return row;}));
 }
+$('#job-note').addEventListener('input',()=>{state.noteEdited=true;$('#note-status').textContent='Not saved';});
+$('#save-note').addEventListener('click',()=>safe(async()=>{
+  const id=state.job,note=$('#job-note').value;
+  if(note.length>2000)throw new Error('A note can be at most 2000 characters.');
+  $('#save-note').disabled=true;
+  try {await api('POST','/jobs/'+id+'/note',{note});} finally {$('#save-note').disabled=false;}
+  if(state.job!==id)return;
+  state.noteEdited=false;$('#note-status').textContent=note?'Saved':'Cleared';await detail(id,false);
+}));
 $('#refresh-detail').addEventListener('click',()=>safe(()=>detail(state.job,false)));
 $('#cancel-job').addEventListener('click',()=>safe(async()=>{if(!confirm('Stop this job and its child processes?'))return;await api('POST','/jobs/'+state.job+'/cancel');await detail(state.job,false);}));
 $('#mark-lost').addEventListener('click',()=>safe(async()=>{if(!confirm('The server can no longer follow this job, for example after a restart of the server PC. Marking it lost releases its CPU and memory reservation. If its calculation might still be running, check first. Mark it lost?'))return;await api('POST','/admin/jobs/'+state.job+'/mark-lost');await detail(state.job,false);}));
@@ -515,6 +543,17 @@ async function queueControl(action) {
   }
 }
 $('#set-priority').addEventListener('click',()=>safe(()=>queueControl('priority')));
+for(const field of [$('#job-cpus'),$('#job-memory')])field.addEventListener('input',()=>{state.reservationEdited=true;});
+$('#set-reservation').addEventListener('click',()=>safe(async()=>{
+  const job=state.jobInfo,id=state.job;
+  if(state.me?.role!=='admin'||!job||job.id!==id||!['PENDING','RUNNING'].includes(job.state))return;
+  const cpus_per_task=Number($('#job-cpus').value),memory_mb=Math.round(Number($('#job-memory').value)*1024);
+  if(!Number.isInteger(cpus_per_task)||cpus_per_task<0||!Number.isFinite(memory_mb)||memory_mb<0)throw new Error('Enter a whole number of cores and a memory size of 0 or more.');
+  $('#set-reservation').disabled=true;
+  try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb});} finally {$('#set-reservation').disabled=false;}
+  state.reservationEdited=false;
+  if(state.job===id)await detail(id,false);
+}));
 $('#job-priority').addEventListener('input',()=>{state.priorityEdited=true;});
 $('#hold-job').addEventListener('click',()=>safe(()=>holdJob()));
 $('#set-owner').addEventListener('click',()=>safe(()=>changeOwner()));
