@@ -955,7 +955,7 @@ def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN, JOB_COLUMNS
 
     assert JOB_COLUMNS[:2] == ("No.", "Name")
-    assert JOB_COLUMNS.index("Note") + 1 == JOB_COLUMNS.index("Job ID")
+    assert JOB_COLUMNS[-1] == "Job ID"
     jobs = [_job_reply(2, "second", spec={"name": "second", "note": "about 3 h\nthen check",
                                             "resources": {"cpus_per_task": 1, "memory_mb": 512}}),
             _job_reply(10, "tenth"), _job_reply(1, "first")]
@@ -985,6 +985,20 @@ def test_job_columns_sort_by_value_not_text(dashboard, monkeypatch):
     dashboard.jobs.setCurrentCell(_column(dashboard, "Name").index("job 9"), 0)
     dashboard.jobs.sortItems(JOB_COLUMN["No."], Qt.SortOrder.DescendingOrder)
     assert dashboard.selected(dashboard.jobs) == "id-9"
+
+
+def test_jobs_show_when_they_started_and_a_queued_job_shows_none(dashboard, monkeypatch):
+    from PySide6.QtCore import Qt
+    from job_server.ui.dashboard import JOB_COLUMN, Dashboard
+
+    jobs = [_job_reply(3, "ran", started_at=1700000300), _job_reply(5, "later", started_at=1700000900),
+            _job_reply(4, "queued", state="QUEUED", display_state="QUEUED", started_at=None, ended_at=None)]
+    _show_jobs(dashboard, monkeypatch, jobs)
+    started = dict(zip(_column(dashboard, "Name"), _column(dashboard, "Started")))
+    assert started["ran"] == Dashboard.timestamp(1700000300)
+    assert started["queued"] == "—"
+    dashboard.jobs.sortItems(JOB_COLUMN["Started"], Qt.SortOrder.AscendingOrder)
+    assert _column(dashboard, "Name") == ["ran", "later", "queued"]
 
 
 def test_a_note_is_edited_from_the_job_list(dashboard, monkeypatch):
