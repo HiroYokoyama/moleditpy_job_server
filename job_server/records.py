@@ -87,6 +87,7 @@ def _events(db, job_id, names):
             details = {}
         entries.append(
             {
+                "seq": row["seq"],
                 "event": row["event"],
                 "at": row["timestamp"],
                 "at_text": _stamp(row["timestamp"]),
@@ -112,7 +113,12 @@ def _merge(older, newer):
     for entry in [*(older or []), *newer]:
         if not isinstance(entry, dict):
             continue
-        key = json.dumps(entry, sort_keys=True, default=str)
+        # The activity row number when there is one: the same row written
+        # again must not count twice because, say, its user has since been
+        # deleted and it now names an id instead.
+        key = entry["seq"] if isinstance(entry.get("seq"), int) else json.dumps(
+            entry, sort_keys=True, default=str
+        )
         if key not in seen:
             seen.add(key)
             merged.append(entry)

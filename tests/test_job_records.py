@@ -79,6 +79,21 @@ def test_history_survives_the_activity_log_being_archived(client, alice):
     assert "job_created" in events
 
 
+def test_an_activity_row_written_twice_counts_once(client, alice):
+    job_id = pending(client, alice)
+    write(client)
+    path = folder(client, job_id) / RECORD_NAME
+    data = json.loads(path.read_text("utf-8"))
+    for entry in data["history"]:
+        entry["by"] = "a deleted user's id"
+    path.write_text(json.dumps(data), "utf-8")
+    with client.app.state.db.transaction() as connection:
+        connection.execute("UPDATE jobs SET record_seq=0 WHERE id=?", (job_id,))
+    write(client)
+    seqs = [entry["seq"] for entry in record(client, job_id)["history"]]
+    assert len(seqs) == len(set(seqs))
+
+
 def test_a_job_still_uploading_has_no_folder_and_is_skipped(client, alice):
     response = reserve(client, alice)
     assert response.status_code == 201
