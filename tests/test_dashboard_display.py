@@ -994,10 +994,10 @@ def test_jobs_show_when_they_started_and_a_queued_job_shows_none(dashboard, monk
     jobs = [_job_reply(3, "ran", started_at=1700000300), _job_reply(5, "later", started_at=1700000900),
             _job_reply(4, "queued", state="QUEUED", display_state="QUEUED", started_at=None, ended_at=None)]
     _show_jobs(dashboard, monkeypatch, jobs)
-    started = dict(zip(_column(dashboard, "Name"), _column(dashboard, "Started (local)")))
+    started = dict(zip(_column(dashboard, "Name"), _column(dashboard, "Started")))
     assert started["ran"] == Dashboard.timestamp(1700000300)
     assert started["queued"] == "—"
-    dashboard.jobs.sortItems(JOB_COLUMN["Started (local)"], Qt.SortOrder.AscendingOrder)
+    dashboard.jobs.sortItems(JOB_COLUMN["Started"], Qt.SortOrder.AscendingOrder)
     assert _column(dashboard, "Name") == ["ran", "later", "queued"]
 
 

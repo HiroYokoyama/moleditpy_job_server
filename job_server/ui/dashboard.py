@@ -182,7 +182,7 @@ TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "CANCELED", "LOST"}
 #: adding one does not shift what another reads.
 JOB_COLUMNS = (
     "No.", "Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Note",
-    "Job ID", "Submitted (local)", "Started (local)",
+    "Job ID", "Submitted", "Started",
 )
 JOB_COLUMN = {name: index for index, name in enumerate(JOB_COLUMNS)}
 #: Item data role holding the value a column sorts by, when its text would sort wrongly.
