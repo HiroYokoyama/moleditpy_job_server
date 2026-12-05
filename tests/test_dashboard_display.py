@@ -955,7 +955,7 @@ def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN, JOB_COLUMNS
 
     assert JOB_COLUMNS[:2] == ("No.", "Name")
-    assert JOB_COLUMNS.index("Note") + 1 == JOB_COLUMNS.index("Job ID")
+    assert JOB_COLUMNS[-1] == "Job ID"
     jobs = [_job_reply(2, "second", spec={"name": "second", "note": "about 3 h\nthen check",
                                             "resources": {"cpus_per_task": 1, "memory_mb": 512}}),
             _job_reply(10, "tenth"), _job_reply(1, "first")]

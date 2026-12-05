@@ -182,7 +182,7 @@ TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "CANCELED", "LOST"}
 #: adding one does not shift what another reads.
 JOB_COLUMNS = (
     "No.", "Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Note",
-    "Job ID", "Submitted", "Started",
+    "Submitted", "Started", "Job ID",
 )
 JOB_COLUMN = {name: index for index, name in enumerate(JOB_COLUMNS)}
 #: Item data role holding the value a column sorts by, when its text would sort wrongly.
@@ -588,7 +588,7 @@ class Dashboard(QDialog):
         self.jobs.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.jobs.verticalHeader().setVisible(False)
         self.jobs.verticalHeader().setDefaultSectionSize(34)
-        self._table_layout(self.jobs, (56, 220, 100, 110, 70, 130, 90, 90, 260, 270, 170, 170))
+        self._table_layout(self.jobs, (56, 220, 100, 110, 70, 130, 90, 90, 260, 170, 170, 270))
         # Fixed widths the user can drag; a stretched name was squeezed to a few
         # letters once the note column took its share. The table scrolls instead.
         # Click a heading to sort; numbers, sizes and times sort by value. The
@@ -1367,11 +1367,12 @@ class Dashboard(QDialog):
                      Sortable(reserved_text(j), reserved_key(j)),
                      Sortable(byte_size(j.get("disk_bytes")), number_key(j.get("disk_bytes"))),
                      Sortable(elapsed_text(j, now), elapsed_seconds(j, now)),
-                     note_cell(j["spec"].get("note")), j["id"],
+                     note_cell(j["spec"].get("note")),
                      Sortable(self.timestamp(j.get("created_at")), j.get("created_at")),
                      # A queued job has no start yet; "Never" would read as an error.
                      Sortable(self.timestamp(started_key(j)) if started_key(j) is not None else "—",
-                              started_key(j)))
+                              started_key(j)),
+                     j["id"])
                     for j in data["jobs"]
                 ], identifiers=[j["id"] for j in data["jobs"]],
             )
