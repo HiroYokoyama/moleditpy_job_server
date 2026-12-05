@@ -64,6 +64,9 @@ class Database:
                 ("disk_bytes", "ALTER TABLE jobs ADD COLUMN disk_bytes INTEGER"),
                 ("disk_measured_at", "ALTER TABLE jobs ADD COLUMN disk_measured_at REAL"),
                 ("manifest", "ALTER TABLE jobs ADD COLUMN manifest TEXT"),
+                # Newest activity row already in the job folder's record; 0 for
+                # jobs from before records, so each gets one written.
+                ("record_seq", "ALTER TABLE jobs ADD COLUMN record_seq INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in columns:
                     self.connection.execute(statement)
@@ -74,6 +77,9 @@ class Database:
             self.connection.execute(
                 "CREATE INDEX IF NOT EXISTS job_queue ON jobs(state,force_run DESC,priority DESC,created_at,id)"
             )
+            # Each job's newest activity, asked for every job on every
+            # maintenance pass to find records that are behind.
+            self.connection.execute("CREATE INDEX IF NOT EXISTS event_job ON events(job_id,seq)")
             # Job lists and their numbers order every job by submission time.
             self.connection.execute("CREATE INDEX IF NOT EXISTS job_created ON jobs(created_at,id)")
             self.connection.execute(

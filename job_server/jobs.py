@@ -154,7 +154,8 @@ class Jobs:
 
     def public(self, job):
         result = {k: v for k, v in job.items() if k not in {
-            "work_root", "archive_path", "relocate", "pid", "process_started", "force_actor", "manifest"
+            "work_root", "archive_path", "relocate", "pid", "process_started", "force_actor", "manifest",
+            "record_seq",
         }}
         result["force_run"] = bool(result["force_run"])
         result["held"] = bool(result.get("held", 0))
