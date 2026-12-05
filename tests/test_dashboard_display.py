@@ -987,6 +987,20 @@ def test_job_columns_sort_by_value_not_text(dashboard, monkeypatch):
     assert dashboard.selected(dashboard.jobs) == "id-9"
 
 
+def test_jobs_show_when_they_started_and_a_queued_job_shows_none(dashboard, monkeypatch):
+    from PySide6.QtCore import Qt
+    from job_server.ui.dashboard import JOB_COLUMN, Dashboard
+
+    jobs = [_job_reply(3, "ran", started_at=1700000300), _job_reply(5, "later", started_at=1700000900),
+            _job_reply(4, "queued", state="QUEUED", display_state="QUEUED", started_at=None, ended_at=None)]
+    _show_jobs(dashboard, monkeypatch, jobs)
+    started = dict(zip(_column(dashboard, "Name"), _column(dashboard, "Started (local)")))
+    assert started["ran"] == Dashboard.timestamp(1700000300)
+    assert started["queued"] == "—"
+    dashboard.jobs.sortItems(JOB_COLUMN["Started (local)"], Qt.SortOrder.AscendingOrder)
+    assert _column(dashboard, "Name") == ["ran", "later", "queued"]
+
+
 def test_a_note_is_edited_from_the_job_list(dashboard, monkeypatch):
     from PySide6.QtWidgets import QInputDialog
 
