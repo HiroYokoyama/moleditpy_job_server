@@ -110,6 +110,8 @@ class Maintenance:
             self.measure_running,
             self.measure_finished,
             self.relocate_finished,
+            # After the move, so a finished job's record lands in its final folder.
+            self.write_records,
             self.backup_if_due,
             self.archive_events,
             # Last: hashing large outputs must not hold up moves and backups.
@@ -120,6 +122,14 @@ class Maintenance:
                 step()
             except Exception:
                 logging.exception("Maintenance step failed")
+
+    # Job records ---------------------------------------------------------
+
+    def write_records(self):
+        """The record in each job folder whose job has had activity since."""
+        from .records import write_stale
+
+        write_stale(self.db, self.settings)
 
     # Disk usage ----------------------------------------------------------
 

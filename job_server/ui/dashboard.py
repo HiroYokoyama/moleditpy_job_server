@@ -420,6 +420,8 @@ class Dashboard(QDialog):
         self.owner_action = action(queue, "Change owner...", self.change_owner)
         self.cancel_action = action(queue, "Cancel selected job...", self.cancel)
         self.lost_action = action(queue, "Mark stuck job as lost...", self.mark_lost)
+        queue.addSeparator()
+        self.records_action = action(queue, "Write job records to job folders...", self.write_job_records)
         help_menu = self.menu_bar.addMenu("Help")
         action(help_menu, "About Job Server...", self.show_about)
 
@@ -2446,6 +2448,27 @@ class Dashboard(QDialog):
             self.refresh()
 
         self.task(lambda: self.client.request("POST", "/admin/jobs/move-finished"), done)
+
+    def write_job_records(self):
+        if not self.require_admin_registration():
+            return
+        if QMessageBox.question(
+            self, "Write job records",
+            "Write each job's record from the server database into its job folder, as "
+            ".moleditpy_server_job.json: owner, note and note history, times, outcome, "
+            "the account and machine it ran under, and its activity.\n\nRecords are "
+            "kept up to date as jobs change; this writes them again for every job, "
+            "including jobs from before records existed. Existing records are extended, "
+            "not replaced. It runs in the background a batch at a time.",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+
+        def done(result):
+            self.message.setText(
+                f"Writing records for {result['queued']} job(s) in the background."
+            )
+
+        self.task(lambda: self.client.request("POST", "/admin/jobs/write-records"), done)
 
     def mark_lost(self):
         identifier = self.selected(self.jobs)

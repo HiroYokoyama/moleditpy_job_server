@@ -17,11 +17,20 @@ RESERVED = {
     "job.log",
     "payload.ps1",
     ".server_process",
+    # The server's record of the job (records.py): written by the server only.
+    ".moleditpy_server_job.json",
 }
 #: Reserved names an owner may still read from the job folder: the job's log and
 #: the script that ran it. Nothing may upload over them, but downloading them
 #: shows the owner nothing a command in their own job could not already print.
-READABLE = {"job.log", "moleditpy_run.sh", "moleditpy_run.ps1", "payload.ps1"}
+READABLE = {
+    "job.log",
+    "moleditpy_run.sh",
+    "moleditpy_run.ps1",
+    "payload.ps1",
+    # The job's own record, so it travels with the results it describes.
+    ".moleditpy_server_job.json",
+}
 DEVICES = re.compile(r"^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)", re.I)
 
 

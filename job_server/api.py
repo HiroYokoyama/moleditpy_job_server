@@ -267,6 +267,7 @@ def create_app(settings=None, dispatch=True):
                 "job_notes",
                 "job_numbers",
                 "edit_running_resources",
+                "job_records",
             ],
             "max_chunk_bytes": settings.max_chunk_bytes,
             "resources": scheduler.resources(),
@@ -726,6 +727,22 @@ def create_app(settings=None, dispatch=True):
             ).rowcount
             db.event(c, "move_finished_requested", p["user_id"], queued=queued)
         return {"queued": queued, "destination": str(settings.finished_root)}
+
+    @app.post(prefix + "/admin/jobs/write-records")
+    def write_records(p=Depends(admin)):
+        """Queue every job for its record to be written into its folder again.
+
+        For jobs from before records existed, and folders whose record was
+        deleted. The maintenance thread writes them a batch at a time, so a
+        server with thousands of jobs answers at once and keeps dispatching.
+        """
+        with db.transaction() as c:
+            auth.admin(p)
+            queued = c.execute(
+                "UPDATE jobs SET record_seq=0 WHERE state<>'UPLOADING'"
+            ).rowcount
+            db.event(c, "write_records_requested", p["user_id"], queued=queued)
+        return {"queued": queued}
 
     @app.get(prefix + "/admin/events")
     def events(
