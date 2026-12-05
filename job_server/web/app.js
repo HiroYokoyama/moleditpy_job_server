@@ -389,7 +389,7 @@ async function refresh() {
       state.names=Object.fromEntries((await api('GET','/admin/users')).map(user=>[user.id,user.username]));
     }
     state.jobs=jobs;
-    renderList($('#jobs-body'),[state.sort,jobs.map(job=>[job.id,job.number,job.spec.name,job.spec.note,admin?state.names[job.owner_id]||null:null,job.display_state,job.priority,job.force_run,job.queue_ahead,job.spec.resources.cpus_per_task,job.spec.resources.memory_mb,job.disk_bytes,job.created_at])],()=>{const rows=[];
+    renderList($('#jobs-body'),[state.sort,jobs.map(job=>[job.id,job.number,job.spec.name,job.spec.note,admin?state.names[job.owner_id]||null:null,job.display_state,job.priority,job.force_run,job.queue_ahead,job.spec.resources.cpus_per_task,job.spec.resources.memory_mb,job.disk_bytes,job.created_at,job.started_at])],()=>{const rows=[];
     for(const job of sortedJobs(jobs)){
       const row=document.createElement('tr');row.className='clickable';row.dataset.state=job.state;row.dataset.display=job.display_state;
       // The whole row opens the job, unless the click was on a button or ends a text selection.
@@ -398,9 +398,9 @@ async function refresh() {
       const name=cell(row,job.spec.name,'job-name');
       const id=document.createElement('small');id.className='job-id';id.textContent=(admin?(state.names[job.owner_id]||'(deleted user)')+' · ':'')+job.id;name.append(id);
       const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+job.display_state.toLowerCase();badge.textContent=job.display_state;status.append(badge);const priority=document.createElement('small');priority.className='job-id';priority.textContent='Priority '+(job.priority??0)+(job.force_run?' · Force requested':'')+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):'');status.append(priority);
-      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
+      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));cell(row,date(job.started_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
     }
-    if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=8;rows.push(row);}
+    if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=9;rows.push(row);}
     return rows;});
     filterJobs();
     $('#previous-page').disabled=state.page===0;$('#next-page').disabled=jobs.length<50;$('#page-number').textContent='Page '+(state.page+1);
@@ -414,7 +414,7 @@ async function refresh() {
   }
 }
 // Click a heading to sort this page; again to reverse. Newest first until then.
-const SORT_KEYS={number:job=>job.number??-1,name:job=>String(job.spec.name).toLowerCase(),state:job=>job.display_state,reserved:job=>[job.spec.resources.cpus_per_task,job.spec.resources.memory_mb],disk:job=>job.disk_bytes??-1,note:job=>String(job.spec.note||'').toLowerCase(),submitted:job=>job.created_at??0};
+const SORT_KEYS={number:job=>job.number??-1,name:job=>String(job.spec.name).toLowerCase(),state:job=>job.display_state,reserved:job=>[job.spec.resources.cpus_per_task,job.spec.resources.memory_mb],disk:job=>job.disk_bytes??-1,note:job=>String(job.spec.note||'').toLowerCase(),submitted:job=>job.created_at??0,started:job=>job.started_at??Infinity};
 function compareKeys(a,b){if(Array.isArray(a))return compareKeys(a[0],b[0])||compareKeys(a[1],b[1]);return a<b?-1:a>b?1:0;}
 function sortedJobs(jobs){const [key,direction]=state.sort,value=SORT_KEYS[key]||SORT_KEYS.number;return [...jobs].sort((a,b)=>direction*compareKeys(value(a),value(b))||compareKeys(b.created_at??0,a.created_at??0));}
 function showSort(){for(const heading of document.querySelectorAll('#jobs-head .sort')){if(heading.dataset.sort===state.sort[0])heading.setAttribute('aria-sort',state.sort[1]>0?'ascending':'descending');else heading.removeAttribute?.('aria-sort');}}
