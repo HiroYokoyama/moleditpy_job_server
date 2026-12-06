@@ -1,0 +1,286 @@
+# Changelog
+
+Compiled from the GitHub release notes, pull requests and git history. Dates
+are those of the GitHub releases.
+
+## 1.9.1 — 2026-12-05
+
+- The job lists now show when each job started, in the dashboard and on the web. The dashboard drops "(local)" from the Submitted and Started headings and moves the Job ID column last; on the web, form buttons line up with the fields beside them.
+
+## 1.9.0 — 2026-12-05
+
+- Each job folder now holds a server job record, `.moleditpy_server_job.json`, written from the database whenever the job has new activity: owner, note and note history, state, times, command, work directory, the account and machine it ran under, the server id and the event history. The previous file's history is merged in, so the record keeps its history even after old activity rows are archived out of the database.
+- Records can be rewritten for every job at once — POST /admin/jobs/write-records, or Queue → "Write job records to job folders..." in the dashboard — which covers jobs submitted before records existed. The record's name is reserved, so uploads cannot replace it, and it can be downloaded like any other job file.
+
+## 1.8.0 — 2026-12-02
+
+- Jobs can carry a note, shown in the dashboard and web job lists and editable in the job details and over the API. A note lives in the job's spec, and every change is recorded as a `job_note_changed` event with the previous and new text. (by @YRyota-lab)
+- Jobs are numbered server-wide, and the job lists in both interfaces can be sorted. (by @YRyota-lab)
+- A running job's CPU and memory reservation can be edited; before, only a waiting job's reservation could be changed. (by @YRyota-lab)
+
+## 1.7.6 — 2026-12-02
+
+- PySide6-Essentials 6.12.x is allowed, except 6.12.0, which is excluded.
+
+## 1.7.5 — 2026-11-27
+
+- The standalone dashboard keeps its close-button hint when it becomes a window.
+
+## 1.7.4 — 2026-11-27
+
+- **Wrong results**, in earlier versions on Windows: a command placeholder with a suffix could be quoted as separate words, so a job could run with different arguments from the ones submitted. A placeholder and its suffix are now quoted as one word.
+
+## 1.7.3 — 2026-11-27
+
+- The standalone dashboard is given the Window window type, so its close button works on Windows.
+
+## 1.7.2 — 2026-11-26
+
+- A new install-launcher registers the standalone dashboard in the Linux application list and on the desktop.
+
+## 1.7.1 — 2026-11-26
+
+- The standalone dashboard uses the Job Server icon in the Windows taskbar and the macOS Dock, and shows a tray icon. (by @syyysaber)
+
+## 1.7.0 — 2026-11-25
+
+- The execution core that runs jobs on the server is updated to Job Manager 3.17.1. Retired command placeholder spellings are refused instead of being passed through.
+
+## 1.6.4 — 2026-11-24
+
+- The plugin ZIP now ships the README inside it, so the manual travels with the plugin.
+
+## 1.6.3 — 2026-11-24
+
+- Documentation only: the README's long sections moved into docs/, leaving summaries behind, and the README links the Job Manager agent skill.
+
+## 1.6.2 — 2026-11-24
+
+- The web submission form can submit a job with no walltime limit.
+
+## 1.6.1 — 2026-11-22
+
+- Sign-ins are recorded with where they came from. The event log carries the address a password sign-in used, and devices show their last address — and the Tailscale login, for connections that came through Tailscale — as "Last from".
+
+## 1.6.0 — 2026-11-22
+
+- Command-line administration: the server can be started, stopped, restarted and drained from the terminal, with status and logs, sign-in and sign-out, and the queue, jobs, users and devices inspected — the same administration the dashboard offers, without opening it.
+
+## 1.5.0 — 2026-11-21
+
+- On the web, an administrator can hold jobs and change a job's owner, and a priority edited there is kept instead of being reset by the next refresh. The dashboard gains Change owner in the job menu.
+- The dashboard shows its messages in a status bar at the foot of the window, and the text above the dashboard tabs is dropped.
+
+## 1.4.5 — 2026-11-21
+
+- The dashboard's message line keeps its height, and status messages that appeared twice are shown once.
+
+## 1.4.4 — 2026-11-21
+
+- The restarting state is shown only in the dashboard banner, not repeated in other messages.
+
+## 1.4.3 — 2026-11-21
+
+- The dashboard recovers when a refresh never starts or its result is lost, instead of leaving the window stuck.
+
+## 1.4.2 — 2026-11-20
+
+- The dashboard window no longer freezes on "Server is not responding" while it waits for an answer.
+
+## 1.4.1 — 2026-11-18
+
+- The server runs cleanly as `moleditpy -r job_server`, and `--help` works when its output is piped instead of shown in a terminal.
+
+## 1.4.0 — 2026-11-17
+
+- Downloads are verified against the X-SHA256 digest the server sends. Result lists for running jobs no longer include digests, so a running job's files are not hashed while it is still writing them.
+
+## 1.3.6 — 2026-11-17
+
+- Hashing a job's result list happens off the dispatcher thread, so building the list no longer stalls job dispatch.
+
+## 1.3.5 — 2026-11-17
+
+- The advisory sits under the trend note in both interfaces, the dashboard gains an About dialog, and the web monitor can filter to Running and waiting jobs.
+
+## 1.3.4 — 2026-11-17
+
+- Waiting jobs are named QUEUED in the job lists, and jobs waiting on a dependency are named PENDING. The web advisory note moved.
+
+## 1.3.3 — 2026-11-17
+
+- The server's description is returned by /health again, and the web monitor names its PC in large type.
+
+## 1.3.2 — 2026-11-17
+
+- A job's result list is stored once, digests included, instead of hashing every result file each time the outputs are listed; the job detail shows the file list first and fills the digests in after. The owner's PC description stays on the server PC. The web sign-in screen has an address of its own.
+
+## 1.3.1 — 2026-11-16
+
+- A running job's disk usage is tracked as its output grows, instead of being measured only when the job ends.
+
+## 1.3.0 — 2026-11-16
+
+- The dashboard can run standalone, without MoleditPy (`python -m job_server gui`), as a modeless window with a full-screen mode.
+- Status answers name the PC and carry the owner's description of it; the description is edited in the dashboard and shown in its status banner. Job lists show each job's disk usage.
+
+## 1.2.0 — 2026-11-14
+
+- The names of moved, finished job folders now start with the submission time, so the folders sort in the order the jobs were submitted.
+
+## 1.1.2 — 2026-11-14
+
+- A stop request can interrupt a job folder move that is still in progress.
+
+## 1.1.1 — 2026-11-14
+
+- The supervisor's and dispatcher's background loops use less CPU. A job whose process group is gone — on Linux and WSL, one whose supervisor has certainly stopped — is released at once instead of being held for a recheck.
+
+## 1.1.0 — 2026-11-14
+
+- Activity log rows older than three months are moved into monthly archive files, so the live log stays small without losing history. startup.log is timestamped, daemon starts and stops are recorded in daemon.log, and sign-in failures are logged instead of routine successes.
+
+## 1.0.0 — 2026-11-13
+
+- First stable release. The only code change since 0.13.3 is that native job waits get the same Windows timeout budget as the Job Manager tests.
+
+## 0.13.3 — 2026-11-13
+
+- The overview trend lines stay inside their cards when the browser's and the server's clocks differ. Holding a job re-checks the session inside the hold transaction.
+
+## 0.13.2 — 2026-11-13
+
+- The dashboard job list shows each job's reservation and elapsed run time, and times are shown without a UTC offset.
+
+## 0.13.1 — 2026-11-13
+
+- Job folder downloads now include the job log and the job script in the ZIP. The dashboard opens on the active jobs.
+
+## 0.13.0 — 2026-11-13
+
+- Waiting jobs can be held, and an administrator can change a waiting job's reservation. A job may reserve 0 cores and 0 memory: it reserves nothing and always fits the budget. The web layout adapts to phones.
+
+## 0.12.2 — 2026-11-13
+
+- The CPU budget is counted in physical cores, and the dial marks where every core is busy — red as the cores fill, purple past the limit. GiB is always shown to one decimal place, and each trend's scale is named at the top line's right end. README screenshots were retaken.
+
+## 0.12.1 — 2026-11-12
+
+- Trend lines run up behind their figures, with headroom and a round top to the scale.
+
+## 0.12.0 — 2026-11-12
+
+- The dashboard shows dials and 15-minute trend lines. The server records its own load history, the web interface draws the same history, and the span the trends cover can be chosen.
+- Job lists keep their place across refreshes; on the web, job rows are clickable and the list has a state filter, and the job details window follows a job that has not finished.
+
+## 0.11.0 — 2026-11-12
+
+- Finished jobs are moved into a per-user finished-jobs folder, and jobs that ended earlier without being moved can be queued for moving. server.db is backed up. The web interface shows the signed-in user more clearly.
+
+## 0.10.1 — 2026-11-11
+
+- Reserved job files are refused under their Windows 8.3 short names as well, closing a way to write a reserved file by its short alias.
+
+## 0.10.0 — 2026-11-11
+
+- Every user can see the shared queue and how many jobs are waiting ahead of their own.
+
+## 0.9.1 — 2026-11-11
+
+- Documentation only: a guide for connecting from a Mac, and the README describes the 0.9.0 setup and restart behaviour.
+
+## 0.9.0 — 2026-11-11
+
+- Setup, saving and stopping are less fiddly: `init` is a complete one-command setup, saving asks for a restart only when a save actually changed something, and Start can recover a server that stopped badly.
+
+## 0.8.1 — 2026-11-11
+
+- New passwords must be at least 4 characters. Otherwise test and documentation fixes: intermittent Windows test failures, and the DOI badge in the README.
+
+## 0.8.0 — 2026-11-06
+
+- Account administration is rebuilt in the desktop and web interfaces: password change and reset, re-enabling accounts, role changes and per-user usage reporting.
+- A new server starts sized to its PC, and the CPU reading is corrected. An administrator can release a job the server can no longer follow.
+
+## 0.7.0 — 2026-11-05
+
+- Job folders can be browsed and downloaded securely: a job's owner can look through its folder and download its files.
+
+## 0.6.2 — 2026-11-05
+
+- The server can listen on several LAN addresses and under a .local name. The local CA is limited to one .local name, and CA bootstrap no longer requires the fingerprint to be typed in.
+- A job working directory setting is added, and Settings is tidied. Guides cover trusting the local CA in a browser, connecting from another PC, and firewall setup on Linux and Mac servers.
+
+## 0.6.0 — 2026-11-05
+
+- Local HTTPS with the server's own CA: the server can create a local certificate authority and serve native HTTPS with it. CA exports and existing certificates are validated, and a local CA that could issue certificates beyond private addresses is refused.
+- Direct LAN listening is fixed and the Web access URLs are unified. Server controls wait for confirmed lifecycle changes, and sessions are rechecked before job mutations.
+
+## 0.5.0 — 2026-11-05
+
+- Optional private-LAN HTTP connections. HTTPS remains the default; LAN HTTP needs an explicit opt-in and accepts only private IPv4/IPv6 literal addresses. LAN and Tailscale origins can be registered together in Settings or the setup guide, and saved connection addresses can be copied from the Server menu.
+- HTTP clients bypass environment proxies and refuse redirects; authentication and exact browser-origin checks remain enforced. LAN HTTP is unencrypted, including passwords, tokens and job contents, so it is for a trusted LAN. Job Manager 3.8.3 adds the matching per-host client option.
+
+## 0.4.3 — 2026-11-03
+
+- The dashboard gains a status banner and a single menu entry, and sizes are shown in GB.
+
+## 0.4.2 — 2026-11-03
+
+- `walltime_seconds` defaults to 0 — no time limit — instead of every job needing a limit set.
+
+## 0.4.1 — 2026-11-03
+
+- The web job list refreshes as jobs are submitted and complete, and reloading the web page preserves the sign-in.
+
+## 0.4.0 — 2026-11-03
+
+- Guided first-run setup, which ends signed in on the desktop once the administrator account is created. Web sign-in uses temporary password-authenticated sessions with a bounded lifetime, without device keys; disabling web access also rejects existing sessions.
+- Administrator queue controls appear in the desktop and web job details: queue priority and an explicit Force run, which is revoked if administrator authority is removed. Web users and devices refresh after changes made from other clients.
+
+## 0.3.3 — 2026-11-03
+
+- Release metadata only: the plugin registry compatibility metadata is stated explicitly.
+
+## 0.3.2 — 2026-10-29
+
+- **Wrong results**, in earlier versions on macOS: cancelling a job could leave it recorded as RUNNING with NEEDS_RECHECK after the program had already exited. The process-group shutdown now reaps an exited leader and retries the signal; real permission failures remain errors.
+- The release is published to PyPI with Trusted Publishing and PEP 740 attestations, using the same wheel and sdist as the GitHub release. Installed-package integration tests against the real Job Manager were added, run manually across Ubuntu, Windows and macOS.
+
+## 0.3.1 — 2026-10-26
+
+- Monitoring writes far less to the database. Job Manager backends can reuse bounded, expiring authentication snapshots in memory instead of creating a new challenge, session and authentication event for every poll; the cache is per server, credential and TLS policy, and is dropped on credential or trust changes or a 401.
+- Reconciliation skips repeated transactions for an unchanged NEEDS_RECHECK reason, and stale snapshots cannot overwrite jobs that have finished. Uncertain allocations stay reserved and jobs are never relaunched automatically. The client side needs Job Manager 3.3.2 or later.
+
+## 0.3.0 — 2026-10-25
+
+- Execution, validation and browser-session fixes from a full source audit. **Wrong results**, in all earlier versions: a literal command such as `$null` or `0` could alter the PowerShell supervisor, and the payload marker was replaced wherever it appeared in a command; only the standalone marker is replaced now, so the command submitted is the command that runs.
+- Bash wrappers for Windows-to-WSL execution are written with LF line endings, and background descendants are cleaned up before reservations are released. Non-boolean security settings, blank commands, malformed remote job IDs and invalid walltime fields are rejected. Late browser responses arriving after sign-out or a selection change are ignored.
+
+## 0.2.1 — 2026-10-21
+
+- Dashboard worker callbacks are fixed, and the bundled companion Job Manager source is updated.
+
+## 0.2.0 — 2026-10-19
+
+- Migrated to PySide6 for MoleditPy 5, and the plugin declares support for MoleditPy 5.0.0 through 5.x. First-party code is relicensed to LGPL-3.0-or-later.
+
+## 0.1.4 — 2026-10-14
+
+- First-run administration is fixed, and the dashboard's feedback for an action stays visible instead of flashing past. The simpler Tailscale HTTPS setup is explained for LAN users.
+
+## 0.1.3 — 2026-10-14
+
+- When a library the server needs is missing, the error now says which one. The companion Job Manager ZIP is kept out of releases.
+
+## 0.1.2 — 2026-10-13
+
+- A loopback listener that turns out not to be this Job Server is refused. A manual release can skip the registry update.
+
+## 0.1.1 — 2026-10-13
+
+- Credentials are revalidated before privileged writes, and HTTP size and range validation is hardened. Windows-to-WSL job submission and its limits are documented.
+
+## 0.1.0 — 2026-10-13
+
+- First release: an authenticated Job Server that runs MoleditPy jobs for several users — submission and execution with shared admission against the server's CPU and memory budget, a plugin dashboard inside MoleditPy and a web dashboard, and plugin packaging that does not depend on runtime build tools.
