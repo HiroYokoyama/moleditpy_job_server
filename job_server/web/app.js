@@ -64,6 +64,8 @@ function renderGpus(resource) {
   const usage=Array.isArray(resource.gpu_usage)?resource.gpu_usage:[],total=Number.isInteger(resource.gpus)?resource.gpus:0;
   $('#gpu-now-card').hidden=!usage.length;$('#gpu-card').hidden=!total;
   $('.metrics').classList.toggle('with-gpu',Boolean(usage.length||total));
+  // The GPU inputs only where a job could be given one.
+  for(const field of document.querySelectorAll('.gpu-field'))field.hidden=!total;
   if(total){$('#gpu').textContent=(resource.reserved_gpus??0)+' / '+total;dial('gpu',share(resource.reserved_gpus??0,total));}
   if(!usage.length)return;
   const busy=usage.map(g=>g.utilization_percent).filter(v=>typeof v==='number');
@@ -163,6 +165,8 @@ globalThis.addEventListener?.('resize',()=>{for(const key of Object.keys(TRENDS)
 function clearTrends() { trendState.rows.length=0; trendState.skew=0; coreLine.share=coreLine.cores=null; dialMark('cpu-now',null); for(const key of Object.keys(TRENDS)){drawTrend(key);if(!['running','pending'].includes(key))dial(key,null);} }
 
 function cores(count) { return count+(count===1?' core':' cores'); }
+// Appended only when a job asks for GPUs, so a server without them reads as before.
+function gpuText(count) { return count>0?' · '+count+(count===1?' GPU':' GPUs'):''; }
 function ahead(count) { return count===0 ? 'next in line' : count+' ahead'; }
 function renderQueue(queue) {
   const rows=[];
@@ -170,7 +174,7 @@ function renderQueue(queue) {
     const row=document.createElement('tr');if(entry.mine)row.className='mine';
     cell(row,place);const name=cell(row,entry.name,'job-name');
     cell(row,entry.mine?entry.owner+' (you)':entry.owner);
-    cell(row,cores(entry.cpus)+' · '+gb(entry.memory_mb)+' GiB');
+    cell(row,cores(entry.cpus)+' · '+gb(entry.memory_mb)+' GiB'+gpuText(entry.gpus||0));
     const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+stateText.toLowerCase();badge.textContent=stateText;status.append(badge);
     if(entry.priority){const note=document.createElement('small');note.className='job-id';note.textContent='Priority '+entry.priority;status.append(note);}
     cell(row,entry.note||'','job-note');
@@ -414,7 +418,7 @@ async function refresh() {
       const name=cell(row,job.spec.name,'job-name');
       const id=document.createElement('small');id.className='job-id';id.textContent=(admin?(state.names[job.owner_id]||'(deleted user)')+' · ':'')+job.id;name.append(id);
       const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+job.display_state.toLowerCase();badge.textContent=job.display_state;status.append(badge);const priority=document.createElement('small');priority.className='job-id';priority.textContent='Priority '+(job.priority??0)+(job.force_run?' · Force requested':'')+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):'');status.append(priority);
-      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));cell(row,date(job.started_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
+      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB'+gpuText(job.spec.resources.gpus||0));cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));cell(row,date(job.started_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
     }
     if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=9;rows.push(row);}
     return rows;});
@@ -468,7 +472,7 @@ $('#submit-form').addEventListener('submit',event=>{
     try{
       const fields=form.elements,files=[...fields.files.files],manifest=[];
       for(const file of files){$('#upload-progress').textContent='Verifying '+file.name+'…';manifest.push({path:file.name,size:file.size,sha256:await digest(await file.arrayBuffer())});}
-      const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value)},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
+      const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value),gpus:Number(fields.gpus.value)||0},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
       const fingerprint=await digest(encoder.encode(JSON.stringify(spec)));
       requireSession(generation);
       const prior=JSON.parse(sessionStorage.getItem('pending-submit')||'null');
@@ -500,7 +504,7 @@ async function detail(id,reset=true,{record=true}={}){
   $('#owner-controls').hidden=state.me?.role!=='admin'||job.state==='UPLOADING';
   $('#reservation-controls').hidden=state.me?.role!=='admin'||!['PENDING','RUNNING'].includes(job.state);
   if(reset)state.reservationEdited=false;
-  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;state.reservationMemory=$('#job-memory').value;}
+  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory'),$('#job-gpus')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;state.reservationMemory=$('#job-memory').value;$('#job-gpus').value=job.spec.resources.gpus||0;}
   if(!$('#owner-controls').hidden)await ownerChoices(job,reset);if(!current())return;
   // Like the priority: a note being typed is not replaced by the periodic refresh.
   if(reset){state.noteEdited=false;$('#note-status').textContent='';}
@@ -508,7 +512,8 @@ async function detail(id,reset=true,{record=true}={}){
   $('#force-job').textContent=job.force_run?'Cancel force request':'Force run…';
   $('#force-job').disabled=$('#set-priority').disabled=state.queueBusy;
   setText($('#detail-name'),job.spec.name+' · '+job.display_state+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):''));setText($('#detail-id'),id);
-  setText($('#detail-spec'),job.spec.command+'\n\n'+job.spec.resources.cpus_per_task+' CPU cores · '+gb(job.spec.resources.memory_mb)+' GiB · exit code '+(job.exit_code??'—')+(job.reason?'\n'+job.reason:''));
+  const devices=job.spec.resources.gpu_devices;
+  setText($('#detail-spec'),job.spec.command+'\n\n'+job.spec.resources.cpus_per_task+' CPU cores · '+gb(job.spec.resources.memory_mb)+' GiB'+gpuText(job.spec.resources.gpus||0)+(Array.isArray(devices)&&devices.length?' (device '+devices.join(', ')+')':'')+' · exit code '+(job.exit_code??'—')+(job.reason?'\n'+job.reason:''));
   $('#cancel-job').disabled=['DONE','FAILED','CANCELLED','LOST'].includes(job.state);
   $('#mark-lost').hidden=state.me?.role!=='admin'||job.state!=='RUNNING'||!String(job.reason||'').startsWith('NEEDS_RECHECK');
   const log=await api('GET',`/jobs/${id}/log?offset=${state.offset}&limit=65536`);if(!current())return;
@@ -562,7 +567,7 @@ async function queueControl(action) {
   }
 }
 $('#set-priority').addEventListener('click',()=>safe(()=>queueControl('priority')));
-for(const field of [$('#job-cpus'),$('#job-memory')])field.addEventListener('input',()=>{state.reservationEdited=true;});
+for(const field of [$('#job-cpus'),$('#job-memory'),$('#job-gpus')])field.addEventListener('input',()=>{state.reservationEdited=true;});
 $('#set-reservation').addEventListener('click',()=>safe(async()=>{
   const job=state.jobInfo,id=state.job;
   if(state.me?.role!=='admin'||!job||job.id!==id||!['PENDING','RUNNING'].includes(job.state))return;
@@ -572,7 +577,8 @@ $('#set-reservation').addEventListener('click',()=>safe(async()=>{
   const memory_mb=$('#job-memory').value===state.reservationMemory?job.spec.resources.memory_mb:Math.round(Number($('#job-memory').value)*1024);
   if(!Number.isInteger(cpus_per_task)||cpus_per_task<0||!Number.isFinite(memory_mb)||memory_mb<0)throw new Error('Enter a whole number of cores and a memory size of 0 or more.');
   $('#set-reservation').disabled=true;
-  try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb});} finally {$('#set-reservation').disabled=false;}
+  const gpus=Number($('#job-gpus').value)||0;
+  try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb,gpus});} finally {$('#set-reservation').disabled=false;}
   state.reservationEdited=false;
   if(state.job===id)await detail(id,false);
 }));
