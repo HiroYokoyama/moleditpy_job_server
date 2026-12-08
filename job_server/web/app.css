@@ -32,5 +32,5 @@ table:has(#users-body) thead{display:none}#users-body tr{display:grid;grid-templ
 th .sort{all:unset;cursor:pointer;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit}th .sort:hover{color:var(--teal)}th .sort:focus-visible{outline:3px solid #78cbb1;outline-offset:3px}th .sort[aria-sort=ascending]::after{content:" \25B2"}th .sort[aria-sort=descending]::after{content:" \25BC"}.job-number{color:#7a8e85;font-variant-numeric:tabular-nums;width:1%;white-space:nowrap}.job-note{color:#466356;min-width:160px;max-width:280px;white-space:pre-line;overflow-wrap:break-word}#note-controls{margin:0 0 20px}#note-controls p,#reservation-controls p{font-size:12px;color:var(--muted);margin:8px 0 0}#note-controls textarea{font-family:inherit}
 /* A label keeps 20px below its field, so a button beside it would sit that much lower. */
 .form-row>button{margin-bottom:20px;padding-block:11px}
-.gpu-list{list-style:none;margin:6px 0 0;padding:0;font-size:11px;color:#7e9189;position:relative;z-index:1;line-height:1.7}
+.gpu-list{list-style:none;margin:10px 0 0;padding:0;font-size:11px;color:#7e9189;position:relative;z-index:1;line-height:1.7}
 .gpu-list li::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gpu,#2a78d6);margin-right:6px}
