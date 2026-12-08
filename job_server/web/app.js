@@ -59,6 +59,20 @@ function dial(key,value) {
   const limit=key==='cpu-now'&&coreLine.share!==null?coreLine.share:100,ofLimit=known?100*value/limit:0;
   arc.setAttribute('class','dial-value'+(!known||value<=0?' unknown':limit<100&&value>Math.min(limit+10,100)?' over':ofLimit>=90?' high':ofLimit>=70?' warn':''));
 }
+// GPU cards appear only on a server that has GPUs; an older server sends no fields.
+function renderGpus(resource) {
+  const usage=Array.isArray(resource.gpu_usage)?resource.gpu_usage:[],total=Number.isInteger(resource.gpus)?resource.gpus:0;
+  $('#gpu-now-card').hidden=!usage.length;$('#gpu-card').hidden=!total;
+  if(total){$('#gpu').textContent=(resource.reserved_gpus??0)+' / '+total;dial('gpu',share(resource.reserved_gpus??0,total));}
+  if(!usage.length)return;
+  const busy=usage.map(g=>g.utilization_percent).filter(v=>typeof v==='number');
+  const top=busy.length?Math.max(...busy):null;
+  $('#gpu-now').textContent=top===null?'—':Math.round(top)+'%';dial('gpu-now',top);
+  const list=$('#gpu-list');list.replaceChildren();
+  for(const g of usage){const item=document.createElement('li');
+    const memory=typeof g.memory_used_mb==='number'&&typeof g.memory_total_mb==='number'?' · '+gb(g.memory_used_mb)+' / '+gb(g.memory_total_mb)+' GiB':'';
+    item.textContent='GPU '+g.index+'  '+(typeof g.utilization_percent==='number'?g.utilization_percent+'%':'—')+memory;list.append(item);}
+}
 // A light dotted tick across a dial where its limit falls, such as every core busy.
 function dialMark(key,value) {
   const mark=$('#dial-mark-'+key);if(typeof mark?.setAttribute!=='function')return;
@@ -375,6 +389,7 @@ async function refresh() {
     const hyper=Number.isInteger(resource.cpu_cores)&&Number.isInteger(resource.cpu_threads)&&resource.cpu_cores>0&&resource.cpu_cores<resource.cpu_threads;
     coreLine.share=hyper?100*resource.cpu_cores/resource.cpu_threads:null;coreLine.cores=hyper?resource.cpu_cores:null;
     for(const [key,value] of Object.entries(shares))dial(key,value);
+    renderGpus(resource);
     dialMark('cpu-now',coreLine.share);drawTrend('cpu-now');
     // Optional: a server from before 0.12 has no history, and the figures work without it.
     const since=trendState.rows.length?trendState.rows[trendState.rows.length-1][0]:Math.max(0,serverNow()-trendState.span);
