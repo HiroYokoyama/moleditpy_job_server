@@ -825,7 +825,7 @@ def test_history_and_resources_name_no_job_or_user(client, alice):
     )
     assert history.status_code == 200
     assert set(history.json()) == {"interval", "keep_seconds", "fields", "now", "samples"}
-    assert history.json()["samples"] and all(len(row) == 7 for row in history.json()["samples"])
+    assert history.json()["samples"] and all(len(row) == len(history.json()["fields"]) for row in history.json()["samples"])
     resources = client.get(API + "/system/resources", headers=bob["headers"])
     for response in (history, resources):
         assert not any(text in response.text for text in (job, "alice", "secret-program"))
