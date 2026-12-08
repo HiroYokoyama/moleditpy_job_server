@@ -33,3 +33,4 @@ th .sort{all:unset;cursor:pointer;font:inherit;color:inherit;letter-spacing:inhe
 /* A label keeps 20px below its field, so a button beside it would sit that much lower. */
 .form-row>button{margin-bottom:20px;padding-block:11px}
 .gpu-list{list-style:none;margin:6px 0 0;padding:0;font-size:11px;color:#7e9189;position:relative;z-index:1;line-height:1.7}
+.gpu-list li::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gpu,#2a78d6);margin-right:6px}

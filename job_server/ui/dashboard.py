@@ -1,6 +1,6 @@
 
 from ._qt_callbacks import connect_queued
-from .meters import DEFAULT_SPAN, SPANS, Gauge, Trend, percent
+from .meters import DEFAULT_SPAN, SERIES_COLORS, SPANS, Gauge, Trend, percent
 import json
 import logging
 import os
@@ -515,7 +515,7 @@ class Dashboard(QDialog):
             ("running", "Running jobs"), ("cpu_usage", "CPU in use now (whole PC)"),
             ("cpu", "CPU cores reserved / budget"), ("pending", "Waiting jobs"),
             ("memory_usage", "Memory in use now (whole PC, usable)"), ("memory", "Memory reserved / budget"),
-            ("gpu_usage", "GPU in use now (busiest, NVIDIA)"), ("gpu", "GPUs reserved / budget"),
+            ("gpu_usage", "GPU in use now (all GPUs, a line each)"), ("gpu", "GPUs reserved / budget"),
         )):
             card = QGroupBox(title)
             self.metric_cards[key] = card
@@ -1494,6 +1494,17 @@ class Dashboard(QDialog):
             self.history_rows.popleft()
         gap = 3 * history.get("interval", 10)
         for key, column in self.HISTORY_COLUMNS.items():
+            if key == "gpu_usage":
+                # A list per sample, one value per GPU: one line each.
+                lists = [row[column] if len(row) > column and isinstance(row[column], list) else None
+                         for row in self.history_rows]
+                count = max((len(values) for values in lists if values), default=0)
+                self.metric_trends[key].set_series(
+                    [[(row[0], values[index] if values and index < len(values) else None)
+                      for row, values in zip(self.history_rows, lists)] for index in range(count)],
+                    gap=gap,
+                )
+                continue
             self.metric_trends[key].set_samples(
                 # A server from before the GPU fields sends shorter rows.
                 [(row[0], row[column] if len(row) > column else None) for row in self.history_rows],
@@ -1544,18 +1555,21 @@ class Dashboard(QDialog):
         reserved = resource.get("reserved_gpus") or 0
         self.metric_values["gpu"].setText(f"{reserved} / {total}")
         self._set_usage("gpu", reserved, total or None)
+        # The dial and figure are all GPUs together; the graph has a line for each.
         busy = [g.get("utilization_percent") for g in usage if isinstance(g.get("utilization_percent"), (int, float))]
-        top = max(busy) if busy else None
-        self.metric_values["gpu_usage"].setText("—" if top is None else f"{top:.0f}%")
-        self._set_usage("gpu_usage", top, 100)
+        together = sum(busy) / len(busy) if busy else None
+        self.metric_values["gpu_usage"].setText("—" if together is None else f"{together:.0f}%")
+        self._set_usage("gpu_usage", together, 100)
         lines = []
-        for g in usage:
+        for position, g in enumerate(usage):
             utilization = g.get("utilization_percent")
-            line = f"GPU {g.get('index')}  " + ("—" if utilization is None else f"{utilization}%")
+            line = f"GPU {escape(str(g.get('index')))}&nbsp;&nbsp;" + ("—" if utilization is None else f"{utilization}%")
             if isinstance(g.get("memory_used_mb"), int) and isinstance(g.get("memory_total_mb"), int):
                 line += f" · {gb(g['memory_used_mb'])} / {gb(g['memory_total_mb'])} GiB"
-            lines.append(line)
-        self.gpu_detail.setText("\n".join(lines))
+            # The dot is the line's colour on the graph: this list is its key.
+            color = SERIES_COLORS[position % len(SERIES_COLORS)]
+            lines.append(f"<span style='color:{color}'>&#9679;</span> {line}")
+        self.gpu_detail.setText("<br>".join(lines))
 
     def _set_usage(self, key, used, budget, limit=None):
         """Colour by the share of ``limit`` (100% unless given): green, amber from 70%,

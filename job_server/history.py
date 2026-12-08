@@ -13,12 +13,13 @@ from collections import deque
 INTERVAL = 10
 KEEP_SECONDS = 6 * 60 * 60
 # Each sample: time, running, waiting, CPU in use %, memory in use %,
-# CPU reserved %, memory reserved %, busiest GPU in use %, GPUs reserved %.
+# CPU reserved %, memory reserved %, each GPU in use % (a list, one per GPU, in
+# nvidia-smi's order; None without GPUs), GPUs reserved %.
 # Arrays rather than objects keep six hours small. New fields go on the end, so
 # a client that knows only the first seven reads them where they always were.
 FIELDS = ("time", "running", "pending", "cpu_percent", "memory_percent",
           "reserved_cpu_percent", "reserved_memory_percent",
-          "gpu_percent", "reserved_gpu_percent")
+          "gpu_percents", "reserved_gpu_percent")
 
 
 def share(used, total):
@@ -28,11 +29,15 @@ def share(used, total):
         return None
 
 
-def busiest_gpu(usage):
-    """The highest GPU utilisation in a reading, or None without GPUs."""
-    values = [g.get("utilization_percent") for g in usage or ()
-              if isinstance(g.get("utilization_percent"), (int, float))]
-    return max(values) if values else None
+def each_gpu(usage):
+    """Each GPU's utilisation, one line per GPU on the graph; None without GPUs.
+    A GPU that reports no figure keeps its place as None."""
+    if not usage:
+        return None
+    return [
+        g.get("utilization_percent") if isinstance(g.get("utilization_percent"), (int, float)) else None
+        for g in usage
+    ]
 
 
 class ResourceHistory:
@@ -50,7 +55,7 @@ class ResourceHistory:
             reading.get("cpu_percent"), reading.get("memory_percent"),
             share(reading.get("reserved_cpus"), reading.get("cpus")),
             share(reading.get("reserved_memory_mb"), reading.get("memory_mb")),
-            busiest_gpu(reading.get("gpu_usage")),
+            each_gpu(reading.get("gpu_usage")),
             share(reading.get("reserved_gpus"), reading.get("gpus")),
         )
         with self.lock:

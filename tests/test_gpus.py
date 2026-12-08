@@ -227,7 +227,8 @@ def test_history_records_the_busiest_gpu_and_the_reserved_share():
     )
     row = history.sample()
     assert len(row) == len(FIELDS)
-    assert row[FIELDS.index("gpu_percent")] == 90
+    # One value per GPU, for one line each; the dial shows their total.
+    assert row[FIELDS.index("gpu_percents")] == [40, 90, None]
     assert row[FIELDS.index("reserved_gpu_percent")] == 25.0
 
 
@@ -236,11 +237,28 @@ def test_history_without_gpus_records_none():
 
     history = ResourceHistory(lambda: {"running": 0, "pending": 0}, lambda: {}, clock=lambda: 1.0)
     row = history.sample()
-    assert row[FIELDS.index("gpu_percent")] is None
+    assert row[FIELDS.index("gpu_percents")] is None
     assert row[FIELDS.index("reserved_gpu_percent")] is None
 
 
 def test_the_dashboard_reads_history_from_an_older_server(dashboard):
-    old_row = [1.0, 1, 0, 10.0, 20.0, 30.0, 40.0]
+    import time
+
+    old_row = [time.time(), 1, 0, 10.0, 20.0, 30.0, 40.0]
     dashboard._merge_history({"samples": [old_row], "interval": 10})
     assert dashboard.history_rows[-1] == old_row
+
+
+def test_the_dial_is_all_gpus_and_the_graph_a_line_each(dashboard):
+    usage = [{"index": 0, "utilization_percent": 90}, {"index": 1, "utilization_percent": 10}]
+    dashboard._show_gpus({"gpus": 2, "reserved_gpus": 0, "gpu_usage": usage})
+    assert dashboard.metric_values["gpu_usage"].text() == "50%"
+    import time
+
+    t = time.time()
+    rows = [[t - 10, 0, 0, 1, 1, 1, 1, [90, 10], 0.0], [t, 0, 0, 1, 1, 1, 1, [80, None], 50.0]]
+    dashboard._merge_history({"samples": rows, "interval": 10})
+    trend = dashboard.metric_trends["gpu_usage"]
+    assert trend.series == [[(t - 10, 90.0), (t, 80.0)], [(t - 10, 10.0), (t, None)]]
+    assert "GPU 0 80%" in trend.describe(t, 80.0) and "GPU 1 —" in trend.describe(t, 80.0)
+    assert dashboard.metric_trends["gpu"].samples == [(t - 10, 0.0), (t, 50.0)]

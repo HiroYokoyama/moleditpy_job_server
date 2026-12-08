@@ -68,11 +68,12 @@ function renderGpus(resource) {
   for(const field of document.querySelectorAll('.gpu-field'))field.hidden=!total;
   if(total){$('#gpu').textContent=(resource.reserved_gpus??0)+' / '+total;dial('gpu',share(resource.reserved_gpus??0,total));}
   if(!usage.length)return;
+  // The dial and figure are all GPUs together; the graph has a line for each.
   const busy=usage.map(g=>g.utilization_percent).filter(v=>typeof v==='number');
-  const top=busy.length?Math.max(...busy):null;
-  $('#gpu-now').textContent=top===null?'—':Math.round(top)+'%';dial('gpu-now',top);
+  const together=busy.length?busy.reduce((a,b)=>a+b,0)/busy.length:null;
+  $('#gpu-now').textContent=together===null?'—':Math.round(together)+'%';dial('gpu-now',together);
   const list=$('#gpu-list');list.replaceChildren();
-  for(const g of usage){const item=document.createElement('li');
+  for(const [position,g] of usage.entries()){const item=document.createElement('li');item.style.setProperty('--gpu',GPU_COLORS[position%GPU_COLORS.length]);
     const memory=typeof g.memory_used_mb==='number'&&typeof g.memory_total_mb==='number'?' · '+gb(g.memory_used_mb)+' / '+gb(g.memory_total_mb)+' GiB':'';
     item.textContent='GPU '+g.index+'  '+(typeof g.utilization_percent==='number'?g.utilization_percent+'%':'—')+memory;list.append(item);}
 }
@@ -105,15 +106,18 @@ function trendTop(key,rows=trendState.rows.filter(row=>row[0]>=serverNow()-trend
   const largest=Math.max(0,...rows.map(row=>row[TRENDS[key]]).filter(value=>typeof value==='number'));
   for(let step=1;;step*=10)for(const factor of [1,2,5])if(factor*step>largest)return factor*step;
 }
-function trendPoints(key,width,height,now=serverNow()) {
+// One colour per GPU, in nvidia-smi's order; the list under the figure is the key.
+const GPU_COLORS=['#2a78d6','#e8710a','#12a4a4','#8e44ad','#c62828','#6d8b1e','#d4a017','#5c6bc0'];
+function gpuCount(rows=trendState.rows) { return Math.max(0,...rows.map(row=>Array.isArray(row[TRENDS['gpu-now']])?row[TRENDS['gpu-now']].length:0)); }
+function trendPoints(key,width,height,now=serverNow(),series=null) {
   const column=TRENDS[key],rows=trendState.rows.filter(row=>row[0]>=now-trendState.span);
   const top=trendTop(key,rows),points=[];
   let previous=null;
   for(const row of rows){
     // A silence longer than a few samples is time the server was not running: break the line.
     if(previous!==null&&row[0]-previous>trendState.gap)points.push({when:previous,value:null,x:null,y:null});
-    previous=row[0];const value=typeof row[column]==='number'?row[column]:null;
-    points.push({when:row[0],value,x:value===null?null:width*Math.max(0,Math.min(1,1-(now-row[0])/trendState.span)),y:value===null?null:2+(height-4)*(1-Math.min(value,top)/top)});
+    previous=row[0];const raw=series===null?row[column]:(Array.isArray(row[column])?row[column][series]:null);const value=typeof raw==='number'?raw:null;
+    points.push({when:row[0],value,row,x:value===null?null:width*Math.max(0,Math.min(1,1-(now-row[0])/trendState.span)),y:value===null?null:2+(height-4)*(1-Math.min(value,top)/top)});
   }
   return points;
 }
@@ -121,6 +125,7 @@ function drawTrend(key,hover=null) {
   const svg=$('#trend-'+key);if(typeof svg?.setAttribute!=='function'||typeof document.createElementNS!=='function')return;
   const width=svg.clientWidth||200,height=svg.clientHeight||30;
   svg.setAttribute('viewBox','0 0 '+width+' '+height);
+  if(key==='gpu-now'){drawGpuTrend(svg,width,height,hover);return;}
   let path='',area='',drawing=false,last=null;
   const close=()=>{if(last!==null)area+='L'+last+' '+height+'Z';last=null;};
   for(const point of trendPoints(key,width,height)){
@@ -142,7 +147,24 @@ function drawTrend(key,hover=null) {
   }
   svg.replaceChildren(...parts);
 }
+// One line per GPU, no fill: overlapping areas would hide each other.
+function drawGpuTrend(svg,width,height,hover) {
+  const parts=[svgElement('line',{class:'trend-top',x1:0,x2:width,y1:2,y2:2}),svgElement('line',{class:'trend-base',x1:0,x2:width,y1:height-0.5,y2:height-0.5})];
+  for(let index=0;index<gpuCount();index++){
+    let path='',drawing=false;
+    for(const point of trendPoints('gpu-now',width,height,serverNow(),index)){
+      if(point.x===null){drawing=false;continue;}
+      path+=(drawing?'L':'M')+point.x.toFixed(1)+' '+point.y.toFixed(1);drawing=true;
+    }
+    parts.push(svgElement('path',{class:'trend-line',d:path,style:'stroke:'+GPU_COLORS[index%GPU_COLORS.length]}));
+  }
+  const label=svgElement('text',{class:'trend-top-label',x:width-2,y:-3});label.textContent='100%';parts.push(label);
+  if(hover)parts.push(svgElement('line',{class:'trend-cross',x1:hover.x,x2:hover.x,y1:0,y2:height}));
+  svg.replaceChildren(...parts);
+}
 function describeSample(key,point) {
+  if(key==='gpu-now'){const values=Array.isArray(point.row?.[TRENDS['gpu-now']])?point.row[TRENDS['gpu-now']]:[];
+    return new Date(point.when*1000).toLocaleTimeString()+' — '+values.map((value,index)=>'GPU '+index+' '+(typeof value==='number'?Math.round(value)+'%':'—')).join(' · ');}
   const amount=['running','pending'].includes(key)?String(Math.round(point.value)):Math.round(point.value)+'%';
   return new Date(point.when*1000).toLocaleTimeString()+' — '+amount;
 }
@@ -150,7 +172,7 @@ for(const key of Object.keys(TRENDS)){
   const svg=$('#trend-'+key);
   svg.addEventListener('pointermove',event=>{
     const box=svg.getBoundingClientRect?.();if(!box)return;
-    const x=event.clientX-box.left,points=trendPoints(key,box.width,box.height).filter(point=>point.x!==null);
+    const x=event.clientX-box.left,points=trendPoints(key,box.width,box.height,serverNow(),key==='gpu-now'?0:null).filter(point=>point.x!==null);
     const nearest=points.reduce((best,point)=>!best||Math.abs(point.x-x)<Math.abs(best.x-x)?point:best,null);
     const tip=$('#trend-tip');
     // Only a reading close to the pointer is described: across a gap there is nothing to read.

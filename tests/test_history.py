@@ -25,6 +25,8 @@ def test_a_sample_records_load_and_reserved_shares():
     assert dict(zip(FIELDS, row)) == {
         "time": clock.now, "running": 2, "pending": 1, "cpu_percent": 41.5,
         "memory_percent": 63.0, "reserved_cpu_percent": 75.0, "reserved_memory_percent": 25.0,
+        # A PC without GPUs records none.
+        "gpu_percents": None, "reserved_gpu_percent": None,
     }
 
 
