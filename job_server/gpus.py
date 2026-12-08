@@ -10,6 +10,7 @@ has no GPUs as far as this server is concerned, and nothing about it changes.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import threading
@@ -32,8 +33,32 @@ _lock = threading.Lock()
 _cached = (0.0, None)
 
 
+#: Where the driver puts nvidia-smi when it is not on PATH: current Windows
+#: drivers install it in System32, older ones only in NVSMI; a service account
+#: on Linux may run with a bare PATH, and WSL keeps it beside its CUDA library.
+_FALLBACKS = (
+    os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvidia-smi.exe"),
+    os.path.join(
+        os.environ.get("ProgramFiles", r"C:\Program Files"),
+        "NVIDIA Corporation",
+        "NVSMI",
+        "nvidia-smi.exe",
+    ),
+    "/usr/bin/nvidia-smi",
+    "/usr/local/bin/nvidia-smi",
+    "/usr/lib/wsl/lib/nvidia-smi",
+)
+
+
 def _nvidia_smi():
-    return shutil.which("nvidia-smi")
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    windows = os.name == "nt"
+    for path in _FALLBACKS:
+        if path.endswith(".exe") == windows and os.path.isfile(path):
+            return path
+    return None
 
 
 def _run(*arguments):

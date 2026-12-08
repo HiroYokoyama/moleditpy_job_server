@@ -262,3 +262,15 @@ def test_the_dial_is_all_gpus_and_the_graph_a_line_each(dashboard):
     assert trend.series == [[(t - 10, 90.0), (t, 80.0)], [(t - 10, 10.0), (t, None)]]
     assert "GPU 0 80%" in trend.describe(t, 80.0) and "GPU 1 —" in trend.describe(t, 80.0)
     assert dashboard.metric_trends["gpu"].samples == [(t - 10, 0.0), (t, 50.0)]
+
+
+def test_nvidia_smi_is_found_off_path(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setattr(gpus.shutil, "which", lambda name: None)
+    program = tmp_path / ("nvidia-smi.exe" if os.name == "nt" else "nvidia-smi")
+    program.write_text("")
+    monkeypatch.setattr(gpus, "_FALLBACKS", (str(program),))
+    assert gpus._nvidia_smi() == str(program)
+    monkeypatch.setattr(gpus, "_FALLBACKS", (str(tmp_path / "absent"),))
+    assert gpus._nvidia_smi() is None
