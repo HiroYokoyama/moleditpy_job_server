@@ -3,6 +3,12 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.10.0 — 2026-12-09
+
+- NVIDIA GPUs can be reserved. A job asks for a number of GPUs, the administrator sets how many the server may hand out, and a job that starts is pinned to free devices through `CUDA_VISIBLE_DEVICES`. A waiting job holds until enough are free; a forced job shares busy ones. `/capabilities` lists `gpus`, so a client can tell an older server apart.
+- nvidia-smi is found on Windows and Linux even when it is not on PATH (System32, NVSMI, WSL).
+- The dashboard and web page show GPU cards only on a server that has GPUs: a dial with the mean use of every GPU and a graph with one line per GPU, with a coloured legend. The running and waiting queue cards are one and a half rows tall, their graphs fill them, and every card has the same height.
+
 ## 1.9.1 — 2026-12-05
 
 - The job lists now show when each job started, in the dashboard and on the web. The dashboard drops "(local)" from the Submitted and Started headings and moves the Job ID column last; on the web, form buttons line up with the fields beside them.
