@@ -73,6 +73,8 @@ class Settings:
     port: int = 8766
     cpus: int = 2
     memory_mb: int = 4096
+    #: NVIDIA GPUs jobs may reserve. 0 for a PC whose jobs use none.
+    gpus: int = 0
     max_active_per_user: int = 2
     max_queued_per_user: int = 100
     storage_quota_mb: int = 1024
@@ -255,6 +257,8 @@ class Settings:
             value = getattr(self, key)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{key} must be a positive integer")
+        if type(self.gpus) is not int or not 0 <= self.gpus <= 64:
+            raise ValueError("gpus must be an integer from 0 to 64")
         if type(self.port) is not int or not 0 <= self.port <= 65535:
             raise ValueError("Invalid port")
         if self.execution_os not in {"linux", "windows", "wsl"}:

@@ -19,6 +19,8 @@ class Resources(Model):
     cpus_per_task: StrictInt = Field(default=1, ge=0)
     memory_mb: StrictInt = Field(default=512, ge=0)
     walltime_seconds: StrictInt = Field(default=0, ge=0, le=30 * 86400)
+    #: NVIDIA GPUs, reserved by count; the scheduler picks which ones.
+    gpus: StrictInt = Field(default=0, ge=0, le=64)
 
 
 class FileSpec(Model):
@@ -148,3 +150,6 @@ class OwnerChange(Model):
 class JobResources(Model):
     cpus_per_task: StrictInt = Field(ge=0)
     memory_mb: StrictInt = Field(ge=0)
+    #: Absent leaves the GPU count alone, so a client that predates GPUs
+    #: does not clear one by editing cores or memory.
+    gpus: StrictInt | None = Field(default=None, ge=0, le=64)

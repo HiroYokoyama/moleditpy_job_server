@@ -117,6 +117,7 @@ class Jobs:
                 "mine": mine,
                 "cpus": spec["resources"]["cpus_per_task"],
                 "memory_mb": spec["resources"]["memory_mb"],
+                "gpus": spec["resources"].get("gpus", 0),
                 "priority": row["priority"],
             }
 
@@ -234,6 +235,7 @@ class Jobs:
                 spec.executor not in {"auto", self.settings.execution_os}
                 or spec.resources.cpus_per_task > self.settings.cpus
                 or spec.resources.memory_mb > self.settings.memory_mb
+                or spec.resources.gpus > self.settings.gpus
             ):
                 reject(
                     422,
@@ -287,6 +289,7 @@ class Jobs:
                 "cpus": spec.resources.cpus_per_task,
                 "memory_mb": spec.resources.memory_mb,
                 "walltime_seconds": spec.resources.walltime_seconds,
+                "gpus": spec.resources.gpus,
                 "files": len(spec.files),
                 "bytes": sum(f.size for f in spec.files),
             }

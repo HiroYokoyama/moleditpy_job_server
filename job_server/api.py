@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from starlette.exceptions import HTTPException
 
-from . import PLUGIN_VERSION
+from . import PLUGIN_VERSION, gpus
 from .auth import Auth
 from .core import build_wrapper
 from .db import Database
@@ -268,6 +268,7 @@ def create_app(settings=None, dispatch=True):
                 "job_numbers",
                 "edit_running_resources",
                 "job_records",
+                "gpus",
             ],
             "max_chunk_bytes": settings.max_chunk_bytes,
             "resources": scheduler.resources(),
@@ -545,6 +546,7 @@ def create_app(settings=None, dispatch=True):
         return {
             **scheduler.resources(),
             **host_usage(),
+            "gpu_usage": gpus.readings(),
             "hostname": hostname,
             "label": label,
         }
@@ -649,9 +651,21 @@ def create_app(settings=None, dispatch=True):
                 reject(409, "job_not_active", "Only a waiting or running job can change its reservation")
             if body.cpus_per_task > settings.cpus or body.memory_mb > settings.memory_mb:
                 reject(422, "unsupported_resources", "The reservation exceeds the server's CPU or memory budget")
+            if body.gpus is not None and body.gpus > settings.gpus:
+                reject(422, "unsupported_resources", "The reservation exceeds the server's GPU budget")
             spec = json.loads(job["spec"])
             previous = dict(spec["resources"])
+            # A running job's devices were fixed in its environment at start;
+            # a new count could not reach the process, only the bookkeeping.
+            if (
+                body.gpus is not None
+                and job["state"] == "RUNNING"
+                and body.gpus != spec["resources"].get("gpus", 0)
+            ):
+                reject(409, "job_running", "A running job's GPUs cannot change")
             spec["resources"].update(cpus_per_task=body.cpus_per_task, memory_mb=body.memory_mb)
+            if body.gpus is not None:
+                spec["resources"]["gpus"] = body.gpus
             c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
             db.event(c, "job_resources_changed", p["user_id"], job_id,
                      previous=previous, resources=spec["resources"], state=job["state"])

@@ -10,6 +10,7 @@ from pathlib import Path
 import psutil
 
 from .jobs import PENDING_IN_ORDER, TERMINAL
+from . import gpus
 from .history import ResourceHistory
 from .maintenance import Maintenance
 from .worker import atomic_json
@@ -266,6 +267,7 @@ class Scheduler:
             running = self.db.rows("SELECT * FROM jobs WHERE state='RUNNING'")
             used_cpu = sum(json.loads(j["spec"])["resources"]["cpus_per_task"] for j in running)
             used_memory = sum(json.loads(j["spec"])["resources"]["memory_mb"] for j in running)
+            gpus_taken = gpus.held(json.loads(j["spec"]) for j in running)
             for job in self.db.rows(PENDING_IN_ORDER):
                 forced = bool(job["force_run"])
                 # A hold outranks a force request: the owner said "not yet".
@@ -294,6 +296,16 @@ class Scheduler:
                     or (resources["memory_mb"] and used_memory + resources["memory_mb"] > self.settings.memory_mb)
                 ):
                     continue
+                devices = gpus.allocate(
+                    resources.get("gpus", 0), self.settings.gpus, gpus_taken, forced
+                )
+                if devices is None:
+                    continue
+                if resources.get("gpus", 0):
+                    # Recorded in the job row, not only the request: the next
+                    # tick reads running jobs' rows to see which GPUs are taken.
+                    resources["gpu_devices"] = devices
+                    c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job["id"]))
                 control = self.settings.root / "control" / job["id"]
                 control.mkdir(exist_ok=True, mode=0o700)
                 self.settings.save(control / "settings.json")
@@ -349,6 +361,7 @@ class Scheduler:
         running = self.db.rows("SELECT spec FROM jobs WHERE state='RUNNING'")
         cpu = sum(json.loads(j["spec"])["resources"]["cpus_per_task"] for j in running)
         memory = sum(json.loads(j["spec"])["resources"]["memory_mb"] for j in running)
+        reserved_gpus = sum(json.loads(j["spec"])["resources"].get("gpus", 0) for j in running)
         return {
             "cpus": self.settings.cpus,
             "memory_mb": self.settings.memory_mb,
@@ -356,6 +369,9 @@ class Scheduler:
             "reserved_memory_mb": memory,
             "free_cpus": self.settings.cpus - cpu,
             "free_memory_mb": self.settings.memory_mb - memory,
+            "gpus": self.settings.gpus,
+            "reserved_gpus": reserved_gpus,
+            "free_gpus": self.settings.gpus - reserved_gpus,
             "running": len(running),
             "pending": self.db.one("SELECT count(*) AS n FROM jobs WHERE state='PENDING'")["n"],
             "paused": self.db.metadata("paused") == "true",
