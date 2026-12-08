@@ -698,7 +698,7 @@ def test_shared_queue_gives_a_neighbour_nothing_to_act_on(client, alice):
     own, other = response.json()["waiting"]
     assert own["job_id"] == mine and other["job_id"] is None
     assert other["name"] == HOSTILE_NAME  # carried as data; the page writes it as text
-    allowed = {"job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "priority",
+    allowed = {"job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "gpus", "priority",
                "position", "display_state", "force_run"}
     assert set(own) == allowed and set(other) == allowed
     detail = client.get(f"{API}/jobs/{mine}", headers=alice["headers"]).json()

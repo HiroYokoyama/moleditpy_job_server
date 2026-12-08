@@ -163,3 +163,54 @@ def test_the_gpu_setting_is_validated(value, tmp_path):
     settings = Settings(data_dir=str(tmp_path), gpus=value)
     with pytest.raises(ValueError):
         settings.validate()
+
+
+@pytest.fixture
+def dashboard(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from job_server.ui.dashboard import Dashboard
+
+    app = QApplication.instance() or QApplication([])
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path), gpus=2).save(config)
+    dialog = Dashboard(config=config)
+    dialog.timer.stop()
+    yield dialog
+    dialog.close()
+    app.processEvents()
+
+
+def test_the_dashboard_gpu_row_appears_only_with_gpus(dashboard):
+    base = {"running": 0, "pending": 0, "cpus": 8, "memory_mb": 4096}
+    grid = dashboard.metrics_grid
+    dashboard._show_gpus(base)
+    assert dashboard.metric_cards["gpu"].isHidden() and dashboard.metric_cards["gpu_usage"].isHidden()
+    assert grid.getItemPosition(grid.indexOf(dashboard.metric_cards["pending"]))[2] == 2
+    usage = [{"index": 0, "utilization_percent": 87, "memory_used_mb": 1024, "memory_total_mb": 8192}]
+    dashboard._show_gpus({**base, "gpus": 2, "reserved_gpus": 1, "gpu_usage": usage})
+    assert not dashboard.metric_cards["gpu"].isHidden()
+    assert dashboard.metric_values["gpu"].text() == "1 / 2"
+    assert dashboard.metric_values["gpu_usage"].text() == "87%"
+    assert "GPU 0" in dashboard.gpu_detail.text()
+    # The queue cards take one and a half rows each beside the GPU row.
+    assert grid.getItemPosition(grid.indexOf(dashboard.metric_cards["pending"]))[2] == 3
+    dashboard._show_gpus(base)
+    assert dashboard.metric_cards["gpu"].isHidden()
+    assert grid.getItemPosition(grid.indexOf(dashboard.metric_cards["pending"]))[2] == 2
+
+
+def test_a_gpu_budget_setting_is_kept(dashboard):
+    assert dashboard.fields["gpus"].minimum() == 0
+    assert dashboard.fields["gpus"].value() == 2
+
+
+def test_reserved_text_names_gpus_only_when_asked():
+    pytest.importorskip("PySide6")
+    from job_server.ui.dashboard import reserved_text
+
+    plain = {"spec": {"resources": {"cpus_per_task": 4, "memory_mb": 8192}}}
+    assert reserved_text(plain) == "4 cores · 8.0 GiB"
+    plain["spec"]["resources"]["gpus"] = 2
+    assert reserved_text(plain) == "4 cores · 8.0 GiB · 2 GPUs"
