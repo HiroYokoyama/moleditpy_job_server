@@ -74,8 +74,11 @@ def test_stuck_task_is_abandoned_and_refresh_resumes(dashboard, monkeypatch):
 
         refreshed = []
         monkeypatch.setattr(
-            module.JobServerClient, "request",
-            lambda self, *args, **kwargs: refreshed.append(args[1]) or (_ for _ in ()).throw(TimeoutError()),
+            module.JobServerClient,
+            "request",
+            lambda self, *args, **kwargs: (
+                refreshed.append(args[1]) or (_ for _ in ()).throw(TimeoutError())
+            ),
         )
         dashboard.refresh()
         assert dashboard.pool is not stuck_pool
@@ -115,7 +118,9 @@ def test_queue_moves_on_when_showing_a_result_raises(dashboard):
 def test_left_over_queue_is_started_by_refresh(dashboard, monkeypatch):
     ran = []
     dashboard._pending_tasks.append((lambda: ran.append("queued"), None, None, None, None))
-    monkeypatch.setattr(dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError())
+    )
     dashboard.refresh()
     assert settle(dashboard, lambda: ran == ["queued"] and not dashboard.busy)
 
@@ -157,7 +162,9 @@ def no_signals(monkeypatch):
     from PySide6.QtCore import QObject
     from job_server.ui import dashboard as module
 
-    monkeypatch.setattr(module, "connect_queued", lambda signal, callback, owner, *a, **k: QObject(owner))
+    monkeypatch.setattr(
+        module, "connect_queued", lambda signal, callback, owner, *a, **k: QObject(owner)
+    )
 
 
 def test_lost_result_is_delivered_by_the_refresh_timer(dashboard, monkeypatch):
@@ -172,7 +179,9 @@ def test_lost_result_is_delivered_by_the_refresh_timer(dashboard, monkeypatch):
     assert got == [] and dashboard.busy  # the signal never came
 
     monkeypatch.setattr(module, "DELIVERY_SECONDS", 0)
-    monkeypatch.setattr(dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError())
+    )
     dashboard.refresh()
     assert got == [5]
     assert "never reached the window" in read_log(dashboard)
@@ -220,7 +229,9 @@ def test_call_the_pool_never_starts_runs_on_a_thread(dashboard, monkeypatch):
     got = []
     dashboard.task(lambda: "first", got.append, interactive=False)
     assert len(pool_starts) == 1
-    monkeypatch.setattr(dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda *a, **k: (_ for _ in ()).throw(TimeoutError())
+    )
     dashboard._watch_current_task()
     assert dashboard._own_threads
     assert settle(dashboard, lambda: got == ["first"] and not dashboard.busy)

@@ -67,6 +67,8 @@ class JobServerBackend:
                 "cpus_per_task": preset.cpus_per_task,
                 "memory_mb": memory,
                 "walltime_seconds": hours * 3600 + minutes * 60 + seconds,
+                # A Job Manager from before GPUs has no such field: none asked for.
+                **({"gpus": int(preset.gpus)} if getattr(preset, "gpus", 0) else {}),
             },
             "fetch_globs": preset.fetch_globs,
             "auto_download": job.auto_download,

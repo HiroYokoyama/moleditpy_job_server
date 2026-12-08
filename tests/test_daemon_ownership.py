@@ -56,10 +56,18 @@ def test_older_daemon_without_owner_descriptor_requires_restart(tmp_path, listen
         lock.release()
 
 
-@pytest.mark.parametrize("change", [
-    {"created_at": 1}, {"pid": True}, {"pid": -1}, {"port": True},
-    {"created_at": float("nan")}, {"created_at": "invalid"}, {"version": 2},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"created_at": 1},
+        {"pid": True},
+        {"pid": -1},
+        {"port": True},
+        {"created_at": float("nan")},
+        {"created_at": "invalid"},
+        {"version": 2},
+    ],
+)
 def test_invalid_or_reused_process_descriptor_is_rejected(tmp_path, listener, change):
     lock = InstanceLock(tmp_path, port=listener).acquire()
     try:
@@ -88,6 +96,7 @@ def test_other_os_account_and_uninspectable_process_are_rejected(tmp_path, liste
     lock = InstanceLock(tmp_path, port=listener).acquire()
     descriptor = json.loads(descriptor_path(tmp_path).read_text())
     try:
+
         def process(pid=None):
             return SimpleNamespace(
                 create_time=lambda: descriptor["created_at"],
@@ -168,7 +177,9 @@ def test_process_lookup_resolves_a_relative_config_in_the_daemons_folder(tmp_pat
     Settings(data_dir=str(data)).save(tmp_path / "settings.json")
     serve = ["python", "-m", "job_server", "serve", "--config", "settings.json"]
     assert _serves_root(serve, data.resolve(), lambda: str(tmp_path))
-    assert _serves_root(["moleditpy-job-server", "serve", f"--config={tmp_path / 'settings.json'}"], data.resolve())
+    assert _serves_root(
+        ["moleditpy-job-server", "serve", f"--config={tmp_path / 'settings.json'}"], data.resolve()
+    )
     # Another folder's daemon, another command, and an unreadable configuration are not ours.
     assert not _serves_root(serve, (tmp_path / "other").resolve(), lambda: str(tmp_path))
     assert not _serves_root(["python", "-m", "http.server", "serve"], data.resolve())

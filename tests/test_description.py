@@ -22,9 +22,7 @@ DESCRIPTION = "GPU workstation in Lab 3 - free for ORCA jobs"
 
 @pytest.fixture
 def described(tmp_path):
-    settings = Settings(
-        data_dir=str(tmp_path), cpus=2, memory_mb=1024, description=DESCRIPTION
-    )
+    settings = Settings(data_dir=str(tmp_path), cpus=2, memory_mb=1024, description=DESCRIPTION)
     with TestClient(create_app(settings, dispatch=False)) as client:
         yield client
 

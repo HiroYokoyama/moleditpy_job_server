@@ -40,7 +40,9 @@ def test_a_bad_signature_is_recorded_with_its_device_and_address(client, alice):
     [(actor, details)] = events(client, "device_auth_failed")
     assert actor == alice["user"]["id"]
     assert details == {
-        "device_id": alice["device_id"], "reason": "bad_signature", "address": "testclient",
+        "device_id": alice["device_id"],
+        "reason": "bad_signature",
+        "address": "testclient",
     }
 
 
@@ -54,9 +56,10 @@ def test_an_unknown_challenge_and_an_unknown_device_are_recorded(client, alice):
 def test_a_revoked_device_is_recorded(client, alice):
     with client.app.state.db.transaction() as c:
         c.execute("UPDATE devices SET revoked_at=1 WHERE id=?", (alice["device_id"],))
-    assert client.post(
-        "/api/v1/auth/challenge", json={"device_id": alice["device_id"]}
-    ).status_code == 401
+    assert (
+        client.post("/api/v1/auth/challenge", json={"device_id": alice["device_id"]}).status_code
+        == 401
+    )
     [(_, details)] = events(client, "device_auth_failed")
     assert details["reason"] == "revoked_device"
 
@@ -105,7 +108,8 @@ def test_two_users_fail_independently(client):
     sign_in(client, bob, signature=forged)
     sign_in(client, bob, nonce=str(uuid.uuid4()))
     assert [d["reason"] for _, d in events(client, "device_auth_failed")] == [
-        "bad_signature", "unknown_challenge",
+        "bad_signature",
+        "unknown_challenge",
     ]
 
 
@@ -143,7 +147,8 @@ def test_a_password_sign_in_records_its_address(client):
 def test_a_device_sign_in_keeps_its_last_address_on_the_device(client, alice):
     assert sign_in(client, alice).status_code == 200
     assert device_row(client, alice["device_id"]) == {
-        "last_address": "testclient", "last_tailscale_user": None,
+        "last_address": "testclient",
+        "last_tailscale_user": None,
     }
 
 
@@ -152,7 +157,8 @@ def test_the_tailscale_login_is_recorded_for_a_loopback_connection(client, alice
     local.headers["Tailscale-User-Login"] = "alice@example.com"
     assert sign_in(local, alice).status_code == 200
     assert device_row(client, alice["device_id"]) == {
-        "last_address": "127.0.0.1", "last_tailscale_user": "alice@example.com",
+        "last_address": "127.0.0.1",
+        "last_tailscale_user": "alice@example.com",
     }
     response = local.post(
         "/api/v1/auth/login", json={"username": "alice", "password": "wrong-password"}
@@ -168,7 +174,8 @@ def test_a_tailscale_header_from_a_direct_connection_is_ignored(client, alice):
     lan.headers["Tailscale-User-Login"] = "admin@example.com"
     assert sign_in(lan, alice).status_code == 200
     assert device_row(client, alice["device_id"]) == {
-        "last_address": "192.168.1.30", "last_tailscale_user": None,
+        "last_address": "192.168.1.30",
+        "last_tailscale_user": None,
     }
 
 
@@ -195,6 +202,7 @@ def test_device_origin_text():
 
     assert device_origin({}) == "—"
     assert device_origin({"last_address": "192.168.1.30"}) == "192.168.1.30"
-    assert device_origin(
-        {"last_address": "127.0.0.1", "last_tailscale_user": "alice@example.com"}
-    ) == "127.0.0.1 (alice@example.com)"
+    assert (
+        device_origin({"last_address": "127.0.0.1", "last_tailscale_user": "alice@example.com"})
+        == "127.0.0.1 (alice@example.com)"
+    )

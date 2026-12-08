@@ -42,9 +42,7 @@ def test_database_pagination_cannot_overflow(client, route):
 
     admin = enroll(client, "admin", "admin")
     parameter = "after" if route.endswith("events") else "offset"
-    response = client.get(
-        f"/api/v1/{route}?{parameter}={2**63}", headers=admin["headers"]
-    )
+    response = client.get(f"/api/v1/{route}?{parameter}={2**63}", headers=admin["headers"])
     assert response.status_code == 400
 
 
@@ -52,9 +50,7 @@ def test_log_offset_cannot_overflow(client, alice):
     job_id = reserve(client, alice).json()["id"]
     client.post(f"/api/v1/jobs/{job_id}/commit", headers=alice["headers"])
     (client.app.state.jobs.directory(job_id) / "job.log").write_bytes(b"log")
-    response = client.get(
-        f"/api/v1/jobs/{job_id}/log?offset={2**63}", headers=alice["headers"]
-    )
+    response = client.get(f"/api/v1/jobs/{job_id}/log?offset={2**63}", headers=alice["headers"])
     assert response.status_code == 400
 
 
@@ -81,11 +77,13 @@ def test_bad_download_range_rejected_before_hashing(client, alice, monkeypatch, 
 
 def test_oversized_upload_range_is_rejected_without_writing(client, alice):
     job_id = reserve(
-        client, alice,
+        client,
+        alice,
         files=[{"path": "input.txt", "size": 1, "sha256": hashlib.sha256(b"a").hexdigest()}],
     ).json()["id"]
     response = client.put(
-        f"/api/v1/jobs/{job_id}/files/input.txt", content=b"a",
+        f"/api/v1/jobs/{job_id}/files/input.txt",
+        content=b"a",
         headers={**alice["headers"], "Content-Range": "bytes " + "9" * 5000 + "-0/1"},
     )
     assert response.status_code == 400

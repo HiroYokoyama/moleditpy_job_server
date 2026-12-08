@@ -118,8 +118,16 @@ def build_wrapper(spec, workdir, windows=False, setup_commands=()):
     )
     values = placeholder_values(input_name, preset, spec["name"], str(workdir))
     # The administrator's setup lines are not a template, so they keep any literal braces.
+    from .gpus import environment_line
+
+    # Before the administrator's setup, which may itself read or narrow it.
+    pinned = environment_line(resources.get("gpu_devices"), windows)
     rendered = "\n".join(
-        [*setup_commands, render_command(spec["command"], values, windows)]
+        [
+            *([pinned] if pinned else []),
+            *setup_commands,
+            render_command(spec["command"], values, windows),
+        ]
     )
     # Upstream substitution is bypassed after quoting, including literal braces in filenames.
     marker = "__MOLEDITPY_SERVER_PAYLOAD__"

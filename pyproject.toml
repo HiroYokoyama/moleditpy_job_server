@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moleditpy-job-server"
-version = "1.9.1"
+version = "1.10.0"
 description = "MoleditPy authenticated job server — LAN computational helper"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,16 @@ job_server = ["web/*.html", "web/*.css", "web/*.js", "web/*.png", "web/*.txt", "
 target-version = "py311"
 line-length = 100
 exclude = ["upstream", "build"]
+# Job Manager carries byte-identical copies of these (its job_server_client), and
+# tests/test_integration.py compares them; reformatting here alone breaks that.
+extend-exclude = [
+    "job_server/trust.py",
+    "job_server/connection.py",
+    "job_server/client.py",
+    "job_server/credentials.py",
+    "job_server/files.py",
+    "job_server/errors.py",
+]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]

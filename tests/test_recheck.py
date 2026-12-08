@@ -25,7 +25,9 @@ def run_failing_supervisor(tmp_path, monkeypatch, stop_works):
     control.mkdir(parents=True)
     (tmp_path / "linux" / "jobs" / job_id / "work").mkdir(parents=True)
     spec = {
-        "name": "synthetic", "command": "echo synthetic", "files": [],
+        "name": "synthetic",
+        "command": "echo synthetic",
+        "files": [],
         "resources": {"cpus_per_task": 1, "memory_mb": 512, "walltime_seconds": 30},
     }
     (control / "request.json").write_text(json.dumps({"spec": spec}), encoding="utf-8")
@@ -81,7 +83,9 @@ def running(client, alice, monkeypatch):
             (time.time() - 20, job_id),
         )
     monkeypatch.setattr(scheduler_module, "JOBS_END_WITH_SUPERVISOR", True)
-    monkeypatch.setattr(scheduler_module.Scheduler, "supervisor_alive", staticmethod(lambda job: False))
+    monkeypatch.setattr(
+        scheduler_module.Scheduler, "supervisor_alive", staticmethod(lambda job: False)
+    )
     return job_id
 
 
@@ -100,7 +104,10 @@ def test_a_lost_windows_supervisor_releases_its_job(client, running):
     assert state(client, running) == {"state": "FAILED", "reason": "supervisor_lost"}
     assert scheduler.resources()["reserved_cpus"] == 0
     events = client.app.state.db.rows("SELECT event,details FROM events WHERE job_id=?", (running,))
-    assert {"event": "job_finished", "details": json.dumps({"state": "FAILED", "reason": "supervisor_lost"})} in events
+    assert {
+        "event": "job_finished",
+        "details": json.dumps({"state": "FAILED", "reason": "supervisor_lost"}),
+    } in events
 
 
 @pytest.mark.parametrize("executor", ["linux", "wsl"])
@@ -108,29 +115,48 @@ def test_without_a_recorded_process_group_a_recheck_is_needed(client, running, e
     use_executor(client, executor)
     client.app.state.scheduler.reconcile()
     job = state(client, running)
-    assert job["state"] == "RUNNING" and job["reason"] == "NEEDS_RECHECK: supervisor identity missing"
+    assert (
+        job["state"] == "RUNNING" and job["reason"] == "NEEDS_RECHECK: supervisor identity missing"
+    )
 
 
 def test_an_unverified_windows_stop_is_released_once_the_supervisor_is_gone(client, running):
     use_executor(client, "windows")
     control = client.app.state.settings.root / "control" / running
     control.mkdir(parents=True)
-    (control / "done.json").write_text(json.dumps({
-        "state": "LOST", "reason": "termination_needs_recheck", "exit_code": None,
-        "ended_at": time.time(), "pid": 4242, "process_started": 1.0,
-    }))
+    (control / "done.json").write_text(
+        json.dumps(
+            {
+                "state": "LOST",
+                "reason": "termination_needs_recheck",
+                "exit_code": None,
+                "ended_at": time.time(),
+                "pid": 4242,
+                "process_started": 1.0,
+            }
+        )
+    )
     client.app.state.scheduler.reconcile()
     assert state(client, running) == {"state": "FAILED", "reason": "stopped_with_supervisor"}
 
 
 def test_a_windows_supervisor_still_running_is_not_released(client, running, monkeypatch):
     use_executor(client, "windows")
-    monkeypatch.setattr(scheduler_module.Scheduler, "supervisor_alive", staticmethod(lambda job: True))
+    monkeypatch.setattr(
+        scheduler_module.Scheduler, "supervisor_alive", staticmethod(lambda job: True)
+    )
     control = client.app.state.settings.root / "control" / running
     control.mkdir(parents=True)
-    (control / "done.json").write_text(json.dumps({
-        "state": "LOST", "reason": "termination_needs_recheck", "pid": 4242, "process_started": 1.0,
-    }))
+    (control / "done.json").write_text(
+        json.dumps(
+            {
+                "state": "LOST",
+                "reason": "termination_needs_recheck",
+                "pid": 4242,
+                "process_started": 1.0,
+            }
+        )
+    )
     client.app.state.scheduler.reconcile()
     job = state(client, running)
     assert job["state"] == "RUNNING" and job["reason"].startswith("NEEDS_RECHECK")
@@ -170,6 +196,7 @@ def killpg_raising(monkeypatch, error, calls=None):
             calls.append((pgid, signal))
         if error:
             raise error
+
     monkeypatch.setattr(scheduler_module.os, "killpg", killpg, raising=False)
 
 
@@ -236,12 +263,15 @@ def test_a_lost_wsl_supervisor_whose_group_is_gone_releases_its_job(client, runn
     assert state(client, running) == {"state": "FAILED", "reason": "supervisor_lost"}
 
 
-@pytest.mark.parametrize("outcome", [
-    None,  # The group answered.
-    subprocess.CalledProcessError(1, "kill", stderr=b"kill: (-777): Operation not permitted\n"),
-    subprocess.CalledProcessError(4294967295, "wsl.exe", stderr=b"distribution not found"),
-    subprocess.TimeoutExpired("wsl.exe", 15),
-])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        None,  # The group answered.
+        subprocess.CalledProcessError(1, "kill", stderr=b"kill: (-777): Operation not permitted\n"),
+        subprocess.CalledProcessError(4294967295, "wsl.exe", stderr=b"distribution not found"),
+        subprocess.TimeoutExpired("wsl.exe", 15),
+    ],
+)
 def test_an_unclear_wsl_answer_needs_a_recheck(client, running, monkeypatch, outcome):
     wsl_job(client, running, monkeypatch, outcome)
     client.app.state.scheduler.reconcile()

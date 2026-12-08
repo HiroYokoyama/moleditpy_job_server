@@ -16,9 +16,11 @@ def dependency_dialog(parent, missing):
     QMessageBox.warning(
         parent,
         "Job Server — Missing libraries",
-        "Job Server could not load these Python libraries: " + ", ".join(missing)
+        "Job Server could not load these Python libraries: "
+        + ", ".join(missing)
         + "\n\nInstall or repair the dependencies in the Python environment used by MoleditPy, "
-        "then try opening Job Server again.\n\npython -m pip install --upgrade " + requirements
+        "then try opening Job Server again.\n\npython -m pip install --upgrade "
+        + requirements
         + "\n\nFor a portable/frozen MoleditPy application, use its supported dependency "
         "installation method. A separate daemon Python environment also needs these libraries.",
     )

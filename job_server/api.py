@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from starlette.exceptions import HTTPException
 
-from . import PLUGIN_VERSION
+from . import PLUGIN_VERSION, gpus
 from .auth import Auth
 from .core import build_wrapper
 from .db import Database
@@ -24,8 +24,22 @@ from .instance import InstanceLock
 from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
 from .schemas import (
-    Challenge, Enrollment, ForceRun, Hold, JobResources, JobSpec, Login, NoteChange, OwnerChange, PasswordChange, PasswordReset, Pause,
-    Priority, RoleChange, Token, UserCreate,
+    Challenge,
+    Enrollment,
+    ForceRun,
+    Hold,
+    JobResources,
+    JobSpec,
+    Login,
+    NoteChange,
+    OwnerChange,
+    PasswordChange,
+    PasswordReset,
+    Pause,
+    Priority,
+    RoleChange,
+    Token,
+    UserCreate,
 )
 from .settings import Settings, pc_description
 
@@ -236,7 +250,8 @@ def create_app(settings=None, dispatch=True):
 
         certificate = validate_ca(_read(ca_path(settings)))
         return Response(
-            certificate.public_bytes(serialization.Encoding.PEM), media_type="application/x-pem-file",
+            certificate.public_bytes(serialization.Encoding.PEM),
+            media_type="application/x-pem-file",
             headers={"Content-Disposition": 'attachment; filename="job-server-ca.pem"'},
         )
 
@@ -268,6 +283,7 @@ def create_app(settings=None, dispatch=True):
                 "job_numbers",
                 "edit_running_resources",
                 "job_records",
+                "gpus",
             ],
             "max_chunk_bytes": settings.max_chunk_bytes,
             "resources": scheduler.resources(),
@@ -276,14 +292,25 @@ def create_app(settings=None, dispatch=True):
     @app.post(prefix + "/auth/login")
     def login(body: Login, request: Request):
         limited(request)
-        return auth.login(body.username, body.password, address=client(request), tailscale_user=tailscale_user(request))
+        return auth.login(
+            body.username,
+            body.password,
+            address=client(request),
+            tailscale_user=tailscale_user(request),
+        )
 
     @app.post(prefix + "/auth/web-login")
     def web_login(body: Login, request: Request):
         if not settings.web_ui:
             reject(404, "not_found", "Web sign-in is disabled")
         limited(request)
-        return auth.login(body.username, body.password, web=True, address=client(request), tailscale_user=tailscale_user(request))
+        return auth.login(
+            body.username,
+            body.password,
+            web=True,
+            address=client(request),
+            tailscale_user=tailscale_user(request),
+        )
 
     @app.post(prefix + "/auth/logout")
     def logout(p=Depends(principal)):
@@ -297,12 +324,20 @@ def create_app(settings=None, dispatch=True):
     @app.post(prefix + "/auth/challenge")
     def challenge(body: Challenge, request: Request):
         limited(request)
-        return auth.challenge(body.device_id, address=client(request), tailscale_user=tailscale_user(request))
+        return auth.challenge(
+            body.device_id, address=client(request), tailscale_user=tailscale_user(request)
+        )
 
     @app.post(prefix + "/auth/token")
     def token(body: Token, request: Request):
         limited(request)
-        return auth.token(body.device_id, body.nonce, body.signature, address=client(request), tailscale_user=tailscale_user(request))
+        return auth.token(
+            body.device_id,
+            body.nonce,
+            body.signature,
+            address=client(request),
+            tailscale_user=tailscale_user(request),
+        )
 
     @app.get(prefix + "/me")
     def me(p=Depends(principal)):
@@ -321,7 +356,10 @@ def create_app(settings=None, dispatch=True):
     def change_password(body: PasswordChange, request: Request, p=Depends(principal)):
         limited(request)
         return auth.change_password(
-            p, body.current_password, body.new_password, revoke_devices=body.revoke_devices,
+            p,
+            body.current_password,
+            body.new_password,
+            revoke_devices=body.revoke_devices,
         )
 
     @app.post(prefix + "/me/devices", status_code=201)
@@ -347,8 +385,9 @@ def create_app(settings=None, dispatch=True):
 
     @app.get(prefix + "/jobs")
     def list_jobs(
-        p=Depends(principal), offset: int = Query(0, ge=0, le=2**63 - 1),
-        limit: int = Query(100, ge=1, le=1000)
+        p=Depends(principal),
+        offset: int = Query(0, ge=0, le=2**63 - 1),
+        limit: int = Query(100, ge=1, le=1000),
     ):
         return jobs.numbered(
             db.rows(
@@ -359,15 +398,19 @@ def create_app(settings=None, dispatch=True):
 
     @app.get(prefix + "/browse")
     def browse_folders(
-        p=Depends(principal), path: str = Query("", max_length=1061),
-        offset: int = Query(0, ge=0, le=2**63 - 1), limit: int = Query(1000, ge=1, le=1000),
+        p=Depends(principal),
+        path: str = Query("", max_length=1061),
+        offset: int = Query(0, ge=0, le=2**63 - 1),
+        limit: int = Query(1000, ge=1, le=1000),
     ):
         from .browse import listing
 
         return listing(jobs, path, p, offset, limit)
 
     @app.get(prefix + "/browse/stat")
-    def browse_stat(p=Depends(principal), path: str = Query("", max_length=1061), digest: bool = False):
+    def browse_stat(
+        p=Depends(principal), path: str = Query("", max_length=1061), digest: bool = False
+    ):
         from .browse import metadata
 
         return metadata(jobs, path, p, digest)
@@ -387,7 +430,9 @@ def create_app(settings=None, dispatch=True):
                 stream.close()
 
         return StreamingResponse(
-            chunks(), media_type="application/zip", background=BackgroundTask(stream.close),
+            chunks(),
+            media_type="application/zip",
+            background=BackgroundTask(stream.close),
             headers={"Content-Disposition": 'attachment; filename="job-folder.zip"'},
         )
 
@@ -441,8 +486,7 @@ def create_app(settings=None, dispatch=True):
             previous = spec.get("note", "")
             spec["note"] = body.note
             c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
-            db.event(c, "job_note_changed", p["user_id"], job_id,
-                     previous=previous, note=body.note)
+            db.event(c, "job_note_changed", p["user_id"], job_id, previous=previous, note=body.note)
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/jobs/{job_id}/cancel", status_code=202)
@@ -545,6 +589,7 @@ def create_app(settings=None, dispatch=True):
         return {
             **scheduler.resources(),
             **host_usage(),
+            "gpu_usage": gpus.readings(),
             "hostname": hostname,
             "label": label,
         }
@@ -555,12 +600,14 @@ def create_app(settings=None, dispatch=True):
 
     @app.get(prefix + "/admin/jobs")
     def all_jobs(
-        p=Depends(admin), offset: int = Query(0, ge=0, le=2**63 - 1),
-        limit: int = Query(100, ge=1, le=1000)
+        p=Depends(admin),
+        offset: int = Query(0, ge=0, le=2**63 - 1),
+        limit: int = Query(100, ge=1, le=1000),
     ):
         return jobs.numbered(
             db.rows(
-                "SELECT * FROM jobs ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", (limit, offset)
+                "SELECT * FROM jobs ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             )
         )
 
@@ -595,7 +642,10 @@ def create_app(settings=None, dispatch=True):
     @app.post(prefix + "/admin/users/{user_id}/password")
     def reset_password(user_id: str, body: PasswordReset, p=Depends(admin)):
         return auth.reset_password(
-            user_id, body.new_password, principal=p, revoke_devices=body.revoke_devices,
+            user_id,
+            body.new_password,
+            principal=p,
+            revoke_devices=body.revoke_devices,
         )
 
     @app.delete(prefix + "/admin/users/{user_id}")
@@ -628,8 +678,14 @@ def create_app(settings=None, dispatch=True):
             if job["state"] != "PENDING":
                 reject(409, "job_not_pending", "Only committed pending jobs can change priority")
             c.execute("UPDATE jobs SET priority=? WHERE id=?", (body.priority, job_id))
-            db.event(c, "job_priority_changed", p["user_id"], job_id,
-                     previous=job["priority"], priority=body.priority)
+            db.event(
+                c,
+                "job_priority_changed",
+                p["user_id"],
+                job_id,
+                previous=job["priority"],
+                priority=body.priority,
+            )
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/admin/jobs/{job_id}/resources")
@@ -646,15 +702,44 @@ def create_app(settings=None, dispatch=True):
             auth.admin(p)
             job = jobs.authorize(job_id, p)
             if job["state"] not in {"PENDING", "RUNNING"}:
-                reject(409, "job_not_active", "Only a waiting or running job can change its reservation")
+                reject(
+                    409,
+                    "job_not_active",
+                    "Only a waiting or running job can change its reservation",
+                )
             if body.cpus_per_task > settings.cpus or body.memory_mb > settings.memory_mb:
-                reject(422, "unsupported_resources", "The reservation exceeds the server's CPU or memory budget")
+                reject(
+                    422,
+                    "unsupported_resources",
+                    "The reservation exceeds the server's CPU or memory budget",
+                )
+            if body.gpus is not None and body.gpus > settings.gpus:
+                reject(
+                    422, "unsupported_resources", "The reservation exceeds the server's GPU budget"
+                )
             spec = json.loads(job["spec"])
             previous = dict(spec["resources"])
+            # A running job's devices were fixed in its environment at start;
+            # a new count could not reach the process, only the bookkeeping.
+            if (
+                body.gpus is not None
+                and job["state"] == "RUNNING"
+                and body.gpus != spec["resources"].get("gpus", 0)
+            ):
+                reject(409, "job_running", "A running job's GPUs cannot change")
             spec["resources"].update(cpus_per_task=body.cpus_per_task, memory_mb=body.memory_mb)
+            if body.gpus is not None:
+                spec["resources"]["gpus"] = body.gpus
             c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
-            db.event(c, "job_resources_changed", p["user_id"], job_id,
-                     previous=previous, resources=spec["resources"], state=job["state"])
+            db.event(
+                c,
+                "job_resources_changed",
+                p["user_id"],
+                job_id,
+                previous=previous,
+                resources=spec["resources"],
+                state=job["state"],
+            )
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/admin/jobs/{job_id}/owner")
@@ -679,8 +764,14 @@ def create_app(settings=None, dispatch=True):
                 reject(422, "invalid_owner", "Choose an enabled user")
             if user[0] != job["owner_id"]:
                 c.execute("UPDATE jobs SET owner_id=? WHERE id=?", (user[0], job_id))
-                db.event(c, "job_owner_changed", p["user_id"], job_id,
-                         previous=job["owner_id"], owner=user[0])
+                db.event(
+                    c,
+                    "job_owner_changed",
+                    p["user_id"],
+                    job_id,
+                    previous=job["owner_id"],
+                    owner=user[0],
+                )
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/admin/jobs/{job_id}/force-run")
@@ -690,8 +781,10 @@ def create_app(settings=None, dispatch=True):
             job = jobs.authorize(job_id, p)
             if job["state"] != "PENDING":
                 reject(409, "job_not_pending", "Only committed pending jobs can request force run")
-            c.execute("UPDATE jobs SET force_run=?,force_actor=? WHERE id=?",
-                      (int(body.force_run), p["user_id"] if body.force_run else None, job_id))
+            c.execute(
+                "UPDATE jobs SET force_run=?,force_actor=? WHERE id=?",
+                (int(body.force_run), p["user_id"] if body.force_run else None, job_id),
+            )
             db.event(c, "job_force_run_requested", p["user_id"], job_id, force_run=body.force_run)
         return jobs.public(jobs.authorize(job_id, p))
 
@@ -702,7 +795,11 @@ def create_app(settings=None, dispatch=True):
             auth.admin(p)
             job = jobs.authorize(job_id, p)
             if job["state"] != "RUNNING" or not job["reason"].startswith("NEEDS_RECHECK"):
-                reject(409, "job_not_stuck", "Only a job flagged as needing a recheck can be marked lost")
+                reject(
+                    409,
+                    "job_not_stuck",
+                    "Only a job flagged as needing a recheck can be marked lost",
+                )
             if scheduler.supervisor_alive(job):
                 reject(409, "job_still_supervised", "This job's supervisor is still running")
             c.execute(
@@ -717,8 +814,9 @@ def create_app(settings=None, dispatch=True):
     def move_finished(p=Depends(admin)):
         """Queue jobs that ended earlier, and were never moved, for the finished-jobs folder."""
         if not settings.finished_dir:
-            reject(409, "finished_dir_unset",
-                   "Set a finished jobs folder and restart the server first")
+            reject(
+                409, "finished_dir_unset", "Set a finished jobs folder and restart the server first"
+            )
         with db.transaction() as c:
             auth.admin(p)
             queued = c.execute(
@@ -738,15 +836,14 @@ def create_app(settings=None, dispatch=True):
         """
         with db.transaction() as c:
             auth.admin(p)
-            queued = c.execute(
-                "UPDATE jobs SET record_seq=0 WHERE state<>'UPLOADING'"
-            ).rowcount
+            queued = c.execute("UPDATE jobs SET record_seq=0 WHERE state<>'UPLOADING'").rowcount
             db.event(c, "write_records_requested", p["user_id"], queued=queued)
         return {"queued": queued}
 
     @app.get(prefix + "/admin/events")
     def events(
-        p=Depends(admin), after: int = Query(0, ge=0, le=2**63 - 1),
+        p=Depends(admin),
+        after: int = Query(0, ge=0, le=2**63 - 1),
         newest: int = Query(0, ge=0, le=1000),
     ):
         if newest:

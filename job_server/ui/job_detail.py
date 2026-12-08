@@ -2,8 +2,16 @@
 
 from PySide6.QtCore import QThreadPool, QTimer, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QFormLayout, QHeaderView,
-    QLabel, QPlainTextEdit, QTableWidget, QTabWidget, QVBoxLayout,
+    QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHeaderView,
+    QLabel,
+    QPlainTextEdit,
+    QTableWidget,
+    QTabWidget,
+    QVBoxLayout,
 )
 
 from ._qt_callbacks import connect_queued
@@ -42,9 +50,16 @@ class JobDetailDialog(QDialog):
         form = QFormLayout()
         self.values = {}
         for key, title in (
-            ("name", "Name"), ("note", "Note"), ("state", "State"), ("owner", "Owner"), ("id", "Job ID"),
-            ("priority", "Priority"), ("force", "Force run"), ("resources", "Resources"),
-            ("dependency", "After job"), ("exit", "Exit code"),
+            ("name", "Name"),
+            ("note", "Note"),
+            ("state", "State"),
+            ("owner", "Owner"),
+            ("id", "Job ID"),
+            ("priority", "Priority"),
+            ("force", "Force run"),
+            ("resources", "Resources"),
+            ("dependency", "After job"),
+            ("exit", "Exit code"),
         ):
             value = QLabel("—")
             value.setTextFormat(Qt.TextFormat.PlainText)
@@ -65,7 +80,9 @@ class JobDetailDialog(QDialog):
         self.files.setWordWrap(False)
         self.files.verticalHeader().setVisible(False)
         self.files.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.files.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.files.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
         self.files.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         self.files.setColumnWidth(2, 280)
         self.tabs.addTab(self.command, "Command")
@@ -79,7 +96,9 @@ class JobDetailDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         self.refresh_button = buttons.addButton("Refresh", QDialogButtonBox.ButtonRole.ActionRole)
         self.refresh_button.clicked.connect(self.refresh)
-        self.folder_button = buttons.addButton("Open job folder", QDialogButtonBox.ButtonRole.ActionRole)
+        self.folder_button = buttons.addButton(
+            "Open job folder", QDialogButtonBox.ButtonRole.ActionRole
+        )
         self.folder_button.clicked.connect(
             lambda: self.job_id and self.dashboard.open_job_folder(self.job_id)
         )
@@ -137,7 +156,11 @@ class JobDetailDialog(QDialog):
         self._tasks.add(task)
 
         def current():
-            return generation == self.generation and client is self.dashboard.client and self.isVisible()
+            return (
+                generation == self.generation
+                and client is self.dashboard.client
+                and self.isVisible()
+            )
 
         def finished(data):
             self._tasks.discard(task)
@@ -148,11 +171,33 @@ class JobDetailDialog(QDialog):
             resources = spec.get("resources", {})
             dependency = spec.get("after_job")
             values = {
-                "name": spec.get("name", "—"), "note": spec.get("note") or "—", "state": job.get("display_state", job["state"]),
-                "owner": owner, "id": job["id"], "priority": job.get("priority", 0),
-                "force": "Requested; dependencies still apply" if job.get("force_run") else "Not requested",
-                "resources": f"CPU {resources.get('cpus_per_task', '—')} · Memory {gb(resources.get('memory_mb'))} GiB · Wall time {resources.get('walltime_seconds', '—')} s",
-                "dependency": (str(dependency) + (" · any completion" if spec.get("chain_any") else " · must succeed")) if dependency else "None",
+                "name": spec.get("name", "—"),
+                "note": spec.get("note") or "—",
+                "state": job.get("display_state", job["state"]),
+                "owner": owner,
+                "id": job["id"],
+                "priority": job.get("priority", 0),
+                "force": "Requested; dependencies still apply"
+                if job.get("force_run")
+                else "Not requested",
+                "resources": f"CPU {resources.get('cpus_per_task', '—')} · Memory {gb(resources.get('memory_mb'))} GiB"
+                + (
+                    f" · GPU {resources['gpus']}"
+                    + (
+                        f" (device {', '.join(map(str, resources['gpu_devices']))})"
+                        if resources.get("gpu_devices")
+                        else ""
+                    )
+                    if resources.get("gpus")
+                    else ""
+                )
+                + f" · Wall time {resources.get('walltime_seconds', '—')} s",
+                "dependency": (
+                    str(dependency)
+                    + (" · any completion" if spec.get("chain_any") else " · must succeed")
+                )
+                if dependency
+                else "None",
                 "exit": job.get("exit_code") if job.get("exit_code") is not None else "—",
             }
             for key, value in values.items():
@@ -163,8 +208,10 @@ class JobDetailDialog(QDialog):
             self._show_log(log.get("text", ""))
             self.dashboard.fill(
                 self.files,
-                [tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
-                 for entry in files[:FILE_LIMIT]],
+                [
+                    tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
+                    for entry in files[:FILE_LIMIT]
+                ],
             )
             # A running job's files are still changing, so their digests
             # would be stale at once and cost the server a read of every file.
@@ -178,7 +225,11 @@ class JobDetailDialog(QDialog):
                 self.follow.start()
             self.status.setText(
                 f"Latest output from byte {log.get('offset', 0)}. "
-                + (f"Showing the first {FILE_LIMIT} of {len(files)} files." if len(files) > FILE_LIMIT else f"{len(files)} result files.")
+                + (
+                    f"Showing the first {FILE_LIMIT} of {len(files)} files."
+                    if len(files) > FILE_LIMIT
+                    else f"{len(files)} result files."
+                )
             )
             self.refresh_button.setEnabled(True)
 
@@ -206,7 +257,11 @@ class JobDetailDialog(QDialog):
         self._tasks.add(task)
 
         def current():
-            return generation == self.generation and client is self.dashboard.client and self.isVisible()
+            return (
+                generation == self.generation
+                and client is self.dashboard.client
+                and self.isVisible()
+            )
 
         def finished(files):
             self._tasks.discard(task)
@@ -214,8 +269,10 @@ class JobDetailDialog(QDialog):
                 return
             self.dashboard.fill(
                 self.files,
-                [tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
-                 for entry in files[:FILE_LIMIT]],
+                [
+                    tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
+                    for entry in files[:FILE_LIMIT]
+                ],
             )
 
         def failed(_message):

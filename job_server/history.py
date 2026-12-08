@@ -13,9 +13,21 @@ from collections import deque
 INTERVAL = 10
 KEEP_SECONDS = 6 * 60 * 60
 # Each sample: time, running, waiting, CPU in use %, memory in use %,
-# CPU reserved %, memory reserved %. Arrays rather than objects keep six hours small.
-FIELDS = ("time", "running", "pending", "cpu_percent", "memory_percent",
-          "reserved_cpu_percent", "reserved_memory_percent")
+# CPU reserved %, memory reserved %, each GPU in use % (a list, one per GPU, in
+# nvidia-smi's order; None without GPUs), GPUs reserved %.
+# Arrays rather than objects keep six hours small. New fields go on the end, so
+# a client that knows only the first seven reads them where they always were.
+FIELDS = (
+    "time",
+    "running",
+    "pending",
+    "cpu_percent",
+    "memory_percent",
+    "reserved_cpu_percent",
+    "reserved_memory_percent",
+    "gpu_percents",
+    "reserved_gpu_percent",
+)
 
 
 def share(used, total):
@@ -23,6 +35,19 @@ def share(used, total):
         return round(max(0.0, min(100.0, 100.0 * used / total)), 1)
     except (TypeError, ZeroDivisionError):
         return None
+
+
+def each_gpu(usage):
+    """Each GPU's utilisation, one line per GPU on the graph; None without GPUs.
+    A GPU that reports no figure keeps its place as None."""
+    if not usage:
+        return None
+    return [
+        g.get("utilization_percent")
+        if isinstance(g.get("utilization_percent"), (int, float))
+        else None
+        for g in usage
+    ]
 
 
 class ResourceHistory:
@@ -36,10 +61,15 @@ class ResourceHistory:
     def sample(self):
         reading = {**self.resources(), **self.usage()}
         row = (
-            round(self.clock(), 1), reading.get("running"), reading.get("pending"),
-            reading.get("cpu_percent"), reading.get("memory_percent"),
+            round(self.clock(), 1),
+            reading.get("running"),
+            reading.get("pending"),
+            reading.get("cpu_percent"),
+            reading.get("memory_percent"),
             share(reading.get("reserved_cpus"), reading.get("cpus")),
             share(reading.get("reserved_memory_mb"), reading.get("memory_mb")),
+            each_gpu(reading.get("gpu_usage")),
+            share(reading.get("reserved_gpus"), reading.get("gpus")),
         )
         with self.lock:
             self.samples.append(row)
@@ -52,8 +82,13 @@ class ResourceHistory:
         with self.lock:
             rows = [row for row in self.samples if row[0] > after and row[0] >= horizon]
         # The server's own time, so a browser on a PC whose clock differs places the samples right.
-        return {"interval": INTERVAL, "keep_seconds": KEEP_SECONDS, "fields": FIELDS,
-                "now": round(now, 1), "samples": rows}
+        return {
+            "interval": INTERVAL,
+            "keep_seconds": KEEP_SECONDS,
+            "fields": FIELDS,
+            "now": round(now, 1),
+            "samples": rows,
+        }
 
     def start(self):
         if self.thread and self.thread.is_alive():

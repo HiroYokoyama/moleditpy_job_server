@@ -15,7 +15,11 @@ def gb(mb):
 
 def byte_size(size_bytes):
     """Return a byte count in binary units, such as "512 B", "1.5 KB" or "—"."""
-    if size_bytes is None or isinstance(size_bytes, bool) or not isinstance(size_bytes, (int, float)):
+    if (
+        size_bytes is None
+        or isinstance(size_bytes, bool)
+        or not isinstance(size_bytes, (int, float))
+    ):
         return "—"
     if size_bytes < 1024:
         return f"{int(size_bytes)} B"

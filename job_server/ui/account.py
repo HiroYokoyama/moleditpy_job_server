@@ -1,7 +1,13 @@
 """Account dialogs. Passwords stay in these fields only until the dialog closes."""
 
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
 )
 
 
@@ -51,8 +57,11 @@ class PasswordDialog(QDialog):
         differs = bool(repeat) and new != repeat
         same = self.current is not None and bool(new) and new == self.current.text()
         self.hint.setText(
-            "The passwords differ." if differs
-            else "Choose a password different from the current one." if same else ""
+            "The passwords differ."
+            if differs
+            else "Choose a password different from the current one."
+            if same
+            else ""
         )
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
             bool(new) and new == repeat and not missing and not same
@@ -67,7 +76,11 @@ class PasswordDialog(QDialog):
 def ask_password(parent, title, intro, *, ask_current=False, revoke_label=""):
     """Return (current, new, revoke_devices), or None when cancelled."""
     dialog = PasswordDialog(
-        parent, title, intro, ask_current=ask_current, revoke_label=revoke_label,
+        parent,
+        title,
+        intro,
+        ask_current=ask_current,
+        revoke_label=revoke_label,
     )
     result = None
     if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -124,11 +137,15 @@ class NewUserDialog(QDialog):
         differs = bool(self.repeat.text()) and self.password.text() != self.repeat.text()
         admin = self.role.currentData() == "admin"
         self.note.setText(
-            "The passwords differ." if differs
-            else "Administrators can manage every user and job on this server." if admin else ""
+            "The passwords differ."
+            if differs
+            else "Administrators can manage every user and job on this server."
+            if admin
+            else ""
         )
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
-            bool(self.username.text().strip()) and bool(self.password.text())
+            bool(self.username.text().strip())
+            and bool(self.password.text())
             and self.password.text() == self.repeat.text()
         )
 

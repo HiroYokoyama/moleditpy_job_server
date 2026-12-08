@@ -100,4 +100,6 @@ def test_browser_hash_bundle_matches_pinned_provenance():
     assert manifest["license"] == "MIT"
     assert re.fullmatch(r"[0-9a-f]{40}", manifest["commit"])
     for name, expected in manifest["files"].items():
-        assert hashlib.sha256((directory / name).read_text("utf-8").encode()).hexdigest() == expected
+        assert (
+            hashlib.sha256((directory / name).read_text("utf-8").encode()).hexdigest() == expected
+        )

@@ -152,9 +152,18 @@ OTHER = str(uuid.uuid4())
 
 def job_row(identifier, **extra):
     return {
-        "id": identifier, "owner_id": "u1", "state": "PENDING", "display_state": "QUEUED",
-        "created_at": 1.0, "ended_at": None, "priority": 0,
-        "spec": {"name": "opt", "command": "run", "resources": {"cpus_per_task": 2, "memory_mb": 512}},
+        "id": identifier,
+        "owner_id": "u1",
+        "state": "PENDING",
+        "display_state": "QUEUED",
+        "created_at": 1.0,
+        "ended_at": None,
+        "priority": 0,
+        "spec": {
+            "name": "opt",
+            "command": "run",
+            "resources": {"cpus_per_task": 2, "memory_mb": 512},
+        },
         **extra,
     }
 
@@ -163,41 +172,61 @@ def job_row(identifier, **extra):
 def fake(monkeypatch, tmp_path):
     settings = Settings(data_dir=str(tmp_path))
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: settings))
-    client = FakeClient({
-        ("GET", "/admin/jobs"): [job_row(JOB), job_row(OTHER)],
-        ("GET", "/jobs/"): lambda path, body: job_row(JOB),
-        ("GET", "/admin/users"): [
-            {"id": "u1", "username": "alice", "role": "user", "enabled": 1, "created_at": 1.0},
-            {"id": "u2", "username": "bob", "role": "admin", "enabled": 1, "created_at": 1.0},
-        ],
-    })
+    client = FakeClient(
+        {
+            ("GET", "/admin/jobs"): [job_row(JOB), job_row(OTHER)],
+            ("GET", "/jobs/"): lambda path, body: job_row(JOB),
+            ("GET", "/admin/users"): [
+                {"id": "u1", "username": "alice", "role": "user", "enabled": 1, "created_at": 1.0},
+                {"id": "u2", "username": "bob", "role": "admin", "enabled": 1, "created_at": 1.0},
+            ],
+        }
+    )
     monkeypatch.setattr(cli, "_signed_client", lambda args, settings: client)
     return client
 
 
-@pytest.mark.parametrize("argv,expected", [
-    (["jobs", "cancel", JOB[:6], "-y"], ("POST", f"/jobs/{JOB}/cancel", None)),
-    (["jobs", "hold", JOB], ("POST", f"/jobs/{JOB}/hold", {"held": True})),
-    (["jobs", "release", JOB[:4]], ("POST", f"/jobs/{JOB}/hold", {"held": False})),
-    (["jobs", "note", JOB[:4], "about 2 h"], ("POST", f"/jobs/{JOB}/note", {"note": "about 2 h"})),
-    (["jobs", "note", JOB[:4], ""], ("POST", f"/jobs/{JOB}/note", {"note": ""})),
-    (["jobs", "priority", JOB[:5], "7"], ("POST", f"/admin/jobs/{JOB}/priority", {"priority": 7})),
-    (["jobs", "resources", JOB[:5], "--cpus", "4"],
-     ("POST", f"/admin/jobs/{JOB}/resources", {"cpus_per_task": 4, "memory_mb": 512})),
-    (["jobs", "owner", JOB[:5], "bob"], ("POST", f"/admin/jobs/{JOB}/owner", {"user_id": "u2"})),
-    (["jobs", "force-run", JOB[:5], "--yes"],
-     ("POST", f"/admin/jobs/{JOB}/force-run", {"force_run": True})),
-    (["jobs", "force-run", JOB[:5], "--undo"],
-     ("POST", f"/admin/jobs/{JOB}/force-run", {"force_run": False})),
-    (["jobs", "mark-lost", JOB[:5], "-y"], ("POST", f"/admin/jobs/{JOB}/mark-lost", None)),
-    (["jobs", "move-finished"], ("POST", "/admin/jobs/move-finished", None)),
-    (["queue", "pause"], ("POST", "/admin/queue/pause", {"paused": True})),
-    (["queue", "resume"], ("POST", "/admin/queue/pause", {"paused": False})),
-    (["users", "enable", "alice"], ("POST", "/admin/users/u1/enable", None)),
-    (["users", "disable", "alice", "-y"], ("POST", "/admin/users/u1/disable", None)),
-    (["users", "delete", "alice", "-y"], ("DELETE", "/admin/users/u1", None)),
-    (["users", "role", "alice", "admin"], ("POST", "/admin/users/u1/role", {"role": "admin"})),
-])
+@pytest.mark.parametrize(
+    "argv,expected",
+    [
+        (["jobs", "cancel", JOB[:6], "-y"], ("POST", f"/jobs/{JOB}/cancel", None)),
+        (["jobs", "hold", JOB], ("POST", f"/jobs/{JOB}/hold", {"held": True})),
+        (["jobs", "release", JOB[:4]], ("POST", f"/jobs/{JOB}/hold", {"held": False})),
+        (
+            ["jobs", "note", JOB[:4], "about 2 h"],
+            ("POST", f"/jobs/{JOB}/note", {"note": "about 2 h"}),
+        ),
+        (["jobs", "note", JOB[:4], ""], ("POST", f"/jobs/{JOB}/note", {"note": ""})),
+        (
+            ["jobs", "priority", JOB[:5], "7"],
+            ("POST", f"/admin/jobs/{JOB}/priority", {"priority": 7}),
+        ),
+        (
+            ["jobs", "resources", JOB[:5], "--cpus", "4"],
+            ("POST", f"/admin/jobs/{JOB}/resources", {"cpus_per_task": 4, "memory_mb": 512}),
+        ),
+        (
+            ["jobs", "owner", JOB[:5], "bob"],
+            ("POST", f"/admin/jobs/{JOB}/owner", {"user_id": "u2"}),
+        ),
+        (
+            ["jobs", "force-run", JOB[:5], "--yes"],
+            ("POST", f"/admin/jobs/{JOB}/force-run", {"force_run": True}),
+        ),
+        (
+            ["jobs", "force-run", JOB[:5], "--undo"],
+            ("POST", f"/admin/jobs/{JOB}/force-run", {"force_run": False}),
+        ),
+        (["jobs", "mark-lost", JOB[:5], "-y"], ("POST", f"/admin/jobs/{JOB}/mark-lost", None)),
+        (["jobs", "move-finished"], ("POST", "/admin/jobs/move-finished", None)),
+        (["queue", "pause"], ("POST", "/admin/queue/pause", {"paused": True})),
+        (["queue", "resume"], ("POST", "/admin/queue/pause", {"paused": False})),
+        (["users", "enable", "alice"], ("POST", "/admin/users/u1/enable", None)),
+        (["users", "disable", "alice", "-y"], ("POST", "/admin/users/u1/disable", None)),
+        (["users", "delete", "alice", "-y"], ("DELETE", "/admin/users/u1", None)),
+        (["users", "role", "alice", "admin"], ("POST", "/admin/users/u1/role", {"role": "admin"})),
+    ],
+)
 def test_each_command_sends_its_request(fake, monkeypatch, argv, expected):
     if fake.answers.get(("POST", "/admin/jobs/move-finished")) is None:
         fake.answers[("POST", "/admin/jobs/move-finished")] = {"queued": 2, "destination": "/done"}
@@ -210,11 +239,15 @@ def test_password_commands_ask_twice_and_never_take_argv(fake, monkeypatch):
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": next(answers))
     assert run(monkeypatch, "users", "add", "carol", "--admin") == 0
     assert fake.sent[-1] == (
-        "POST", "/admin/users", {"username": "carol", "password": "fresh-password", "role": "admin"}
+        "POST",
+        "/admin/users",
+        {"username": "carol", "password": "fresh-password", "role": "admin"},
     )
     assert run(monkeypatch, "users", "password", "alice", "--revoke-devices") == 0
     assert fake.sent[-1] == (
-        "POST", "/admin/users/u1/password", {"new_password": "new-pass", "revoke_devices": True}
+        "POST",
+        "/admin/users/u1/password",
+        {"new_password": "new-pass", "revoke_devices": True},
     )
 
 
@@ -227,7 +260,10 @@ def test_mismatched_passwords_send_nothing(fake, monkeypatch, capsys):
 
 
 def test_job_prefix_must_be_unique_and_long_enough(fake, monkeypatch, capsys):
-    fake.answers[("GET", "/admin/jobs")] = [job_row("abcd1111" + JOB[8:]), job_row("abcd2222" + JOB[8:])]
+    fake.answers[("GET", "/admin/jobs")] = [
+        job_row("abcd1111" + JOB[8:]),
+        job_row("abcd2222" + JOB[8:]),
+    ]
     assert run(monkeypatch, "jobs", "hold", "abc") == 1
     assert "at least the first 4" in capsys.readouterr().err
     assert run(monkeypatch, "jobs", "hold", "abcd") == 1
@@ -239,7 +275,9 @@ def test_job_prefix_must_be_unique_and_long_enough(fake, monkeypatch, capsys):
 
 def test_a_user_who_is_not_an_administrator_resolves_among_own_jobs(fake, monkeypatch):
     fake.answers = {
-        ("GET", "/admin/jobs"): cli.CliError("Administrator required. This needs an administrator account."),
+        ("GET", "/admin/jobs"): cli.CliError(
+            "Administrator required. This needs an administrator account."
+        ),
         ("GET", "/jobs?"): [job_row(JOB)],
     }
     assert run(monkeypatch, "jobs", "hold", JOB[:6]) == 0
@@ -275,12 +313,14 @@ def test_jobs_list_and_show(fake, monkeypatch, capsys):
 
 
 def test_job_log_follows_until_the_job_ends(fake, monkeypatch, capsys):
-    pieces = iter([
-        {"text": "one\n", "next_offset": 4, "size": 4},
-        {"text": "", "next_offset": 4, "size": 4},
-        {"text": "two\n", "next_offset": 8, "size": 8},
-        {"text": "", "next_offset": 8, "size": 8},
-    ])
+    pieces = iter(
+        [
+            {"text": "one\n", "next_offset": 4, "size": 4},
+            {"text": "", "next_offset": 4, "size": 4},
+            {"text": "two\n", "next_offset": 8, "size": 8},
+            {"text": "", "next_offset": 8, "size": 8},
+        ]
+    )
     states = iter(["RUNNING", "DONE"])
     fake.answers[("GET", f"/jobs/{JOB}/log")] = lambda path, body: next(pieces)
     fake.answers[("GET", f"/jobs/{JOB}")] = lambda path, body: job_row(JOB, state=next(states))
@@ -373,7 +413,9 @@ def test_logout_local_only_deletes_the_key_without_the_server(monkeypatch, tmp_p
 
 def test_hints_name_the_moleditpy_form_when_run_as_a_plugin(monkeypatch):
     monkeypatch.setitem(sys.modules, "moleditpy.plugins.plugin_runner", types.ModuleType("runner"))
-    assert cli._command("login", types.SimpleNamespace(config=None)) == "moleditpy -r job_server login"
+    assert (
+        cli._command("login", types.SimpleNamespace(config=None)) == "moleditpy -r job_server login"
+    )
 
 
 # --- the saved session -------------------------------------------------------------
@@ -393,7 +435,9 @@ def _saved(settings, token="saved-token", expires=None):
     import time
 
     client = types.SimpleNamespace(
-        token=token, expires=expires or time.time() + 600, authenticated_at=time.time(),
+        token=token,
+        expires=expires or time.time() + 600,
+        authenticated_at=time.time(),
         server_id="server-1",
     )
     cli._CLIENTS.append((settings, client))
@@ -465,13 +509,29 @@ def _clean(text):
 
 
 def test_text_from_other_people_cannot_drive_the_terminal(fake, monkeypatch, capsys):
-    fake.answers[("GET", "/jobs?")] = [job_row(JOB, spec={
-        "name": HOSTILE, "command": HOSTILE, "resources": {"cpus_per_task": 1, "memory_mb": 1},
-    })]
-    fake.answers[("GET", "/jobs/")] = lambda path, body: job_row(JOB, spec={
-        "name": HOSTILE, "command": HOSTILE, "resources": {"cpus_per_task": 1, "memory_mb": 1},
-    })
-    fake.answers[("GET", f"/jobs/{JOB}/log")] = {"text": HOSTILE + "\n", "next_offset": 9, "size": 9}
+    fake.answers[("GET", "/jobs?")] = [
+        job_row(
+            JOB,
+            spec={
+                "name": HOSTILE,
+                "command": HOSTILE,
+                "resources": {"cpus_per_task": 1, "memory_mb": 1},
+            },
+        )
+    ]
+    fake.answers[("GET", "/jobs/")] = lambda path, body: job_row(
+        JOB,
+        spec={
+            "name": HOSTILE,
+            "command": HOSTILE,
+            "resources": {"cpus_per_task": 1, "memory_mb": 1},
+        },
+    )
+    fake.answers[("GET", f"/jobs/{JOB}/log")] = {
+        "text": HOSTILE + "\n",
+        "next_offset": 9,
+        "size": 9,
+    }
     for argv in (["jobs"], ["jobs", "show", JOB], ["jobs", "log", JOB]):
         assert run(monkeypatch, *argv) == 0
         out = capsys.readouterr().out

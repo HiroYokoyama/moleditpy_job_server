@@ -12,7 +12,9 @@ RUNNER = ROOT / "upstream/job_manager/job_manager/remote_runner_ps.py"
 
 def regression_script(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    spec = importlib.util.spec_from_file_location("run_regression", ROOT / "scripts/run_regression.py")
+    spec = importlib.util.spec_from_file_location(
+        "run_regression", ROOT / "scripts/run_regression.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -27,7 +29,7 @@ def test_reaper_backport_looks_again_before_moving_a_job_with_no_pid(tmp_path, m
     patched = copy.read_text("utf-8")
     compile(patched, str(copy), "exec")
     assert patched.count("Start-Sleep -Milliseconds 500") == 1
-    reaper = patched[patched.index("function Invoke-Reap"):]
+    reaper = patched[patched.index("function Invoke-Reap") :]
     assert reaper.index("Start-Sleep -Milliseconds 500") < reaper.index("-Destination ('done")
     # Applying it again, as to an upstream that already has the fix, changes nothing.
     patch(tmp_path)

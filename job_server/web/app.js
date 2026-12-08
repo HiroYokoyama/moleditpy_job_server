@@ -33,7 +33,7 @@ function clearList(container) { container.replaceChildren(); delete container.da
 function setText(element,value) { if(element.textContent!==value)element.textContent=value; }
 // Dials and trend lines for the overview figures. The server records its load every
 // few seconds whether or not anyone is signed in; this tab fetches it a little at a time.
-const TRENDS={running:1,pending:2,'cpu-now':3,'memory-now':4,cpu:5,memory:6};
+const TRENDS={running:1,pending:2,'cpu-now':3,'memory-now':4,cpu:5,memory:6,'gpu-now':7,gpu:8};
 // The web overview always shows the last five minutes.
 // skew: how far the server's clock is ahead of this browser's. Samples carry the server's
 // time, so the plots measure 'now' by its clock; otherwise the lines run off the cards.
@@ -58,6 +58,24 @@ function dial(key,value) {
   // Coloured by the share of its limit: every core for CPU use on a hyper-threaded PC.
   const limit=key==='cpu-now'&&coreLine.share!==null?coreLine.share:100,ofLimit=known?100*value/limit:0;
   arc.setAttribute('class','dial-value'+(!known||value<=0?' unknown':limit<100&&value>Math.min(limit+10,100)?' over':ofLimit>=90?' high':ofLimit>=70?' warn':''));
+}
+// GPU cards appear only on a server that has GPUs; an older server sends no fields.
+function renderGpus(resource) {
+  const usage=Array.isArray(resource.gpu_usage)?resource.gpu_usage:[],total=Number.isInteger(resource.gpus)?resource.gpus:0;
+  $('#gpu-now-card').hidden=!usage.length;$('#gpu-card').hidden=!total;
+  $('.metrics').classList.toggle('with-gpu',Boolean(usage.length||total));
+  // The GPU inputs only where a job could be given one.
+  for(const field of document.querySelectorAll('.gpu-field'))field.hidden=!total;
+  if(total){$('#gpu').textContent=(resource.reserved_gpus??0)+' / '+total;dial('gpu',share(resource.reserved_gpus??0,total));}
+  if(!usage.length)return;
+  // The dial and figure are all GPUs together; the graph has a line for each.
+  const busy=usage.map(g=>g.utilization_percent).filter(v=>typeof v==='number');
+  const together=busy.length?busy.reduce((a,b)=>a+b,0)/busy.length:null;
+  $('#gpu-now').textContent=together===null?'—':Math.round(together)+'%';dial('gpu-now',together);
+  const list=$('#gpu-list');list.replaceChildren();
+  for(const [position,g] of usage.entries()){const item=document.createElement('li');item.style.setProperty('--gpu',GPU_COLORS[position%GPU_COLORS.length]);
+    const memory=typeof g.memory_used_mb==='number'&&typeof g.memory_total_mb==='number'?' · '+gb(g.memory_used_mb)+' / '+gb(g.memory_total_mb)+' GiB':'';
+    item.textContent='GPU '+g.index+'  '+(typeof g.utilization_percent==='number'?g.utilization_percent+'%':'—')+memory;list.append(item);}
 }
 // A light dotted tick across a dial where its limit falls, such as every core busy.
 function dialMark(key,value) {
@@ -88,15 +106,18 @@ function trendTop(key,rows=trendState.rows.filter(row=>row[0]>=serverNow()-trend
   const largest=Math.max(0,...rows.map(row=>row[TRENDS[key]]).filter(value=>typeof value==='number'));
   for(let step=1;;step*=10)for(const factor of [1,2,5])if(factor*step>largest)return factor*step;
 }
-function trendPoints(key,width,height,now=serverNow()) {
+// One colour per GPU, in nvidia-smi's order; the list under the figure is the key.
+const GPU_COLORS=['#2a78d6','#e8710a','#12a4a4','#8e44ad','#c62828','#6d8b1e','#d4a017','#5c6bc0'];
+function gpuCount(rows=trendState.rows) { return Math.max(0,...rows.map(row=>Array.isArray(row[TRENDS['gpu-now']])?row[TRENDS['gpu-now']].length:0)); }
+function trendPoints(key,width,height,now=serverNow(),series=null) {
   const column=TRENDS[key],rows=trendState.rows.filter(row=>row[0]>=now-trendState.span);
   const top=trendTop(key,rows),points=[];
   let previous=null;
   for(const row of rows){
     // A silence longer than a few samples is time the server was not running: break the line.
     if(previous!==null&&row[0]-previous>trendState.gap)points.push({when:previous,value:null,x:null,y:null});
-    previous=row[0];const value=typeof row[column]==='number'?row[column]:null;
-    points.push({when:row[0],value,x:value===null?null:width*Math.max(0,Math.min(1,1-(now-row[0])/trendState.span)),y:value===null?null:2+(height-4)*(1-Math.min(value,top)/top)});
+    previous=row[0];const raw=series===null?row[column]:(Array.isArray(row[column])?row[column][series]:null);const value=typeof raw==='number'?raw:null;
+    points.push({when:row[0],value,row,x:value===null?null:width*Math.max(0,Math.min(1,1-(now-row[0])/trendState.span)),y:value===null?null:2+(height-4)*(1-Math.min(value,top)/top)});
   }
   return points;
 }
@@ -104,6 +125,7 @@ function drawTrend(key,hover=null) {
   const svg=$('#trend-'+key);if(typeof svg?.setAttribute!=='function'||typeof document.createElementNS!=='function')return;
   const width=svg.clientWidth||200,height=svg.clientHeight||30;
   svg.setAttribute('viewBox','0 0 '+width+' '+height);
+  if(key==='gpu-now'){drawGpuTrend(svg,width,height,hover);return;}
   let path='',area='',drawing=false,last=null;
   const close=()=>{if(last!==null)area+='L'+last+' '+height+'Z';last=null;};
   for(const point of trendPoints(key,width,height)){
@@ -125,7 +147,25 @@ function drawTrend(key,hover=null) {
   }
   svg.replaceChildren(...parts);
 }
+// One line per GPU, no fill: overlapping areas would hide each other.
+function drawGpuTrend(svg,width,height,hover) {
+  const parts=[svgElement('line',{class:'trend-top',x1:0,x2:width,y1:2,y2:2}),svgElement('line',{class:'trend-base',x1:0,x2:width,y1:height-0.5,y2:height-0.5})];
+  for(let index=0;index<gpuCount();index++){
+    let path='',drawing=false;
+    for(const point of trendPoints('gpu-now',width,height,serverNow(),index)){
+      if(point.x===null){drawing=false;continue;}
+      path+=(drawing?'L':'M')+point.x.toFixed(1)+' '+point.y.toFixed(1);drawing=true;
+    }
+    // Through the CSSOM: the page's CSP blocks a style attribute, which left every line the default blue.
+    const line=svgElement('path',{class:'trend-line',d:path});line.style.stroke=GPU_COLORS[index%GPU_COLORS.length];parts.push(line);
+  }
+  const label=svgElement('text',{class:'trend-top-label',x:width-2,y:-3});label.textContent='100%';parts.push(label);
+  if(hover)parts.push(svgElement('line',{class:'trend-cross',x1:hover.x,x2:hover.x,y1:0,y2:height}));
+  svg.replaceChildren(...parts);
+}
 function describeSample(key,point) {
+  if(key==='gpu-now'){const values=Array.isArray(point.row?.[TRENDS['gpu-now']])?point.row[TRENDS['gpu-now']]:[];
+    return new Date(point.when*1000).toLocaleTimeString()+' — '+values.map((value,index)=>'GPU '+index+' '+(typeof value==='number'?Math.round(value)+'%':'—')).join(' · ');}
   const amount=['running','pending'].includes(key)?String(Math.round(point.value)):Math.round(point.value)+'%';
   return new Date(point.when*1000).toLocaleTimeString()+' — '+amount;
 }
@@ -133,7 +173,7 @@ for(const key of Object.keys(TRENDS)){
   const svg=$('#trend-'+key);
   svg.addEventListener('pointermove',event=>{
     const box=svg.getBoundingClientRect?.();if(!box)return;
-    const x=event.clientX-box.left,points=trendPoints(key,box.width,box.height).filter(point=>point.x!==null);
+    const x=event.clientX-box.left,points=trendPoints(key,box.width,box.height,serverNow(),key==='gpu-now'?0:null).filter(point=>point.x!==null);
     const nearest=points.reduce((best,point)=>!best||Math.abs(point.x-x)<Math.abs(best.x-x)?point:best,null);
     const tip=$('#trend-tip');
     // Only a reading close to the pointer is described: across a gap there is nothing to read.
@@ -148,6 +188,8 @@ globalThis.addEventListener?.('resize',()=>{for(const key of Object.keys(TRENDS)
 function clearTrends() { trendState.rows.length=0; trendState.skew=0; coreLine.share=coreLine.cores=null; dialMark('cpu-now',null); for(const key of Object.keys(TRENDS)){drawTrend(key);if(!['running','pending'].includes(key))dial(key,null);} }
 
 function cores(count) { return count+(count===1?' core':' cores'); }
+// Appended only when a job asks for GPUs, so a server without them reads as before.
+function gpuText(count) { return count>0?' · '+count+(count===1?' GPU':' GPUs'):''; }
 function ahead(count) { return count===0 ? 'next in line' : count+' ahead'; }
 function renderQueue(queue) {
   const rows=[];
@@ -155,7 +197,7 @@ function renderQueue(queue) {
     const row=document.createElement('tr');if(entry.mine)row.className='mine';
     cell(row,place);const name=cell(row,entry.name,'job-name');
     cell(row,entry.mine?entry.owner+' (you)':entry.owner);
-    cell(row,cores(entry.cpus)+' · '+gb(entry.memory_mb)+' GiB');
+    cell(row,cores(entry.cpus)+' · '+gb(entry.memory_mb)+' GiB'+gpuText(entry.gpus||0));
     const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+stateText.toLowerCase();badge.textContent=stateText;status.append(badge);
     if(entry.priority){const note=document.createElement('small');note.className='job-id';note.textContent='Priority '+entry.priority;status.append(note);}
     cell(row,entry.note||'','job-note');
@@ -375,6 +417,7 @@ async function refresh() {
     const hyper=Number.isInteger(resource.cpu_cores)&&Number.isInteger(resource.cpu_threads)&&resource.cpu_cores>0&&resource.cpu_cores<resource.cpu_threads;
     coreLine.share=hyper?100*resource.cpu_cores/resource.cpu_threads:null;coreLine.cores=hyper?resource.cpu_cores:null;
     for(const [key,value] of Object.entries(shares))dial(key,value);
+    renderGpus(resource);
     dialMark('cpu-now',coreLine.share);drawTrend('cpu-now');
     // Optional: a server from before 0.12 has no history, and the figures work without it.
     const since=trendState.rows.length?trendState.rows[trendState.rows.length-1][0]:Math.max(0,serverNow()-trendState.span);
@@ -398,7 +441,7 @@ async function refresh() {
       const name=cell(row,job.spec.name,'job-name');
       const id=document.createElement('small');id.className='job-id';id.textContent=(admin?(state.names[job.owner_id]||'(deleted user)')+' · ':'')+job.id;name.append(id);
       const status=cell(row,'');const badge=document.createElement('span');badge.className='badge '+job.display_state.toLowerCase();badge.textContent=job.display_state;status.append(badge);const priority=document.createElement('small');priority.className='job-id';priority.textContent='Priority '+(job.priority??0)+(job.force_run?' · Force requested':'')+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):'');status.append(priority);
-      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB');cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));cell(row,date(job.started_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
+      cell(row,cores(job.spec.resources.cpus_per_task)+' · '+gb(job.spec.resources.memory_mb)+' GiB'+gpuText(job.spec.resources.gpus||0));cell(row,size(job.disk_bytes));cell(row,job.spec.note||'','job-note');cell(row,date(job.created_at));cell(row,date(job.started_at));button(cell(row,''),'Open',()=>detail(job.id));rows.push(row);
     }
     if(!jobs.length){const row=document.createElement('tr');const empty=cell(row,'No jobs on this page.','empty');empty.colSpan=9;rows.push(row);}
     return rows;});
@@ -452,7 +495,7 @@ $('#submit-form').addEventListener('submit',event=>{
     try{
       const fields=form.elements,files=[...fields.files.files],manifest=[];
       for(const file of files){$('#upload-progress').textContent='Verifying '+file.name+'…';manifest.push({path:file.name,size:file.size,sha256:await digest(await file.arrayBuffer())});}
-      const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value)},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
+      const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value),gpus:Number(fields.gpus?.value)||0},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
       const fingerprint=await digest(encoder.encode(JSON.stringify(spec)));
       requireSession(generation);
       const prior=JSON.parse(sessionStorage.getItem('pending-submit')||'null');
@@ -484,7 +527,7 @@ async function detail(id,reset=true,{record=true}={}){
   $('#owner-controls').hidden=state.me?.role!=='admin'||job.state==='UPLOADING';
   $('#reservation-controls').hidden=state.me?.role!=='admin'||!['PENDING','RUNNING'].includes(job.state);
   if(reset)state.reservationEdited=false;
-  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;state.reservationMemory=$('#job-memory').value;}
+  if(!state.reservationEdited&&![$('#job-cpus'),$('#job-memory'),$('#job-gpus')].includes(document.activeElement)){$('#job-cpus').value=job.spec.resources.cpus_per_task;$('#job-memory').value=Math.round(job.spec.resources.memory_mb/102.4)/10;state.reservationMemory=$('#job-memory').value;$('#job-gpus').value=job.spec.resources.gpus||0;}
   if(!$('#owner-controls').hidden)await ownerChoices(job,reset);if(!current())return;
   // Like the priority: a note being typed is not replaced by the periodic refresh.
   if(reset){state.noteEdited=false;$('#note-status').textContent='';}
@@ -492,7 +535,8 @@ async function detail(id,reset=true,{record=true}={}){
   $('#force-job').textContent=job.force_run?'Cancel force request':'Force run…';
   $('#force-job').disabled=$('#set-priority').disabled=state.queueBusy;
   setText($('#detail-name'),job.spec.name+' · '+job.display_state+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):''));setText($('#detail-id'),id);
-  setText($('#detail-spec'),job.spec.command+'\n\n'+job.spec.resources.cpus_per_task+' CPU cores · '+gb(job.spec.resources.memory_mb)+' GiB · exit code '+(job.exit_code??'—')+(job.reason?'\n'+job.reason:''));
+  const devices=job.spec.resources.gpu_devices;
+  setText($('#detail-spec'),job.spec.command+'\n\n'+job.spec.resources.cpus_per_task+' CPU cores · '+gb(job.spec.resources.memory_mb)+' GiB'+gpuText(job.spec.resources.gpus||0)+(Array.isArray(devices)&&devices.length?' (device '+devices.join(', ')+')':'')+' · exit code '+(job.exit_code??'—')+(job.reason?'\n'+job.reason:''));
   $('#cancel-job').disabled=['DONE','FAILED','CANCELLED','LOST'].includes(job.state);
   $('#mark-lost').hidden=state.me?.role!=='admin'||job.state!=='RUNNING'||!String(job.reason||'').startsWith('NEEDS_RECHECK');
   const log=await api('GET',`/jobs/${id}/log?offset=${state.offset}&limit=65536`);if(!current())return;
@@ -546,7 +590,7 @@ async function queueControl(action) {
   }
 }
 $('#set-priority').addEventListener('click',()=>safe(()=>queueControl('priority')));
-for(const field of [$('#job-cpus'),$('#job-memory')])field.addEventListener('input',()=>{state.reservationEdited=true;});
+for(const field of [$('#job-cpus'),$('#job-memory'),$('#job-gpus')])field.addEventListener('input',()=>{state.reservationEdited=true;});
 $('#set-reservation').addEventListener('click',()=>safe(async()=>{
   const job=state.jobInfo,id=state.job;
   if(state.me?.role!=='admin'||!job||job.id!==id||!['PENDING','RUNNING'].includes(job.state))return;
@@ -556,7 +600,8 @@ $('#set-reservation').addEventListener('click',()=>safe(async()=>{
   const memory_mb=$('#job-memory').value===state.reservationMemory?job.spec.resources.memory_mb:Math.round(Number($('#job-memory').value)*1024);
   if(!Number.isInteger(cpus_per_task)||cpus_per_task<0||!Number.isFinite(memory_mb)||memory_mb<0)throw new Error('Enter a whole number of cores and a memory size of 0 or more.');
   $('#set-reservation').disabled=true;
-  try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb});} finally {$('#set-reservation').disabled=false;}
+  const gpus=Number($('#job-gpus').value)||0;
+  try {await api('POST','/admin/jobs/'+encodeURIComponent(id)+'/resources',{cpus_per_task,memory_mb,gpus});} finally {$('#set-reservation').disabled=false;}
   state.reservationEdited=false;
   if(state.job===id)await detail(id,false);
 }));

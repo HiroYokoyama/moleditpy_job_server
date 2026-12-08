@@ -12,8 +12,14 @@ class Clock:
 
 
 def history(clock, **usage):
-    resources = {"running": 2, "pending": 1, "reserved_cpus": 3, "cpus": 4,
-                 "reserved_memory_mb": 512, "memory_mb": 2048}
+    resources = {
+        "running": 2,
+        "pending": 1,
+        "reserved_cpus": 3,
+        "cpus": 4,
+        "reserved_memory_mb": 512,
+        "memory_mb": 2048,
+    }
     reading = {"cpu_percent": 41.5, "memory_percent": 63.0, **usage}
     return ResourceHistory(lambda: resources, lambda: reading, clock=clock)
 
@@ -23,8 +29,16 @@ def test_a_sample_records_load_and_reserved_shares():
     recorder = history(clock)
     row = recorder.sample()
     assert dict(zip(FIELDS, row)) == {
-        "time": clock.now, "running": 2, "pending": 1, "cpu_percent": 41.5,
-        "memory_percent": 63.0, "reserved_cpu_percent": 75.0, "reserved_memory_percent": 25.0,
+        "time": clock.now,
+        "running": 2,
+        "pending": 1,
+        "cpu_percent": 41.5,
+        "memory_percent": 63.0,
+        "reserved_cpu_percent": 75.0,
+        "reserved_memory_percent": 25.0,
+        # A PC without GPUs records none.
+        "gpu_percents": None,
+        "reserved_gpu_percent": None,
     }
 
 
@@ -54,7 +68,9 @@ def test_the_endpoint_needs_a_session_and_returns_the_scheduler_history(client, 
     assert client.get("/api/v1/system/resources/history").status_code == 401
     data = client.get("/api/v1/system/resources/history", headers=alice["headers"]).json()
     assert data["interval"] == INTERVAL and data["fields"] == list(FIELDS)
-    assert isinstance(data["now"], float), "The reply carries the server's time for the browser's plots"
+    assert isinstance(data["now"], float), (
+        "The reply carries the server's time for the browser's plots"
+    )
     assert len(data["samples"]) >= 1
     later = client.get(
         f"/api/v1/system/resources/history?since={data['samples'][-1][0]}", headers=alice["headers"]

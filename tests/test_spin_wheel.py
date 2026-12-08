@@ -15,9 +15,14 @@ def test_spin_wheel_changes_values_only_when_focused(kind, monkeypatch):
 
     def wheel():
         return QWheelEvent(
-            QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120),
-            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
-            Qt.ScrollPhase.NoScrollPhase, False,
+            QPointF(10, 10),
+            QPointF(10, 10),
+            QPoint(),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
         )
 
     assert field.focusPolicy() == Qt.FocusPolicy.StrongFocus

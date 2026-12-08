@@ -33,7 +33,8 @@ def committed_job(client, identity, files=None):
     """A committed job whose work folder holds a result and a nested result."""
     files = {"in.txt": b"hello"} if files is None else files
     response = reserve(
-        client, identity,
+        client,
+        identity,
         files=[
             {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             for name, data in files.items()
@@ -43,8 +44,12 @@ def committed_job(client, identity, files=None):
     job = response.json()["id"]
     for name, data in files.items():
         uploaded = client.put(
-            f"{API}/jobs/{job}/files/{name}", content=data,
-            headers={**identity["headers"], "Content-Range": f"bytes 0-{len(data) - 1}/{len(data)}"},
+            f"{API}/jobs/{job}/files/{name}",
+            content=data,
+            headers={
+                **identity["headers"],
+                "Content-Range": f"bytes 0-{len(data) - 1}/{len(data)}",
+            },
         )
         assert uploaded.status_code == 200, uploaded.text
     assert client.post(f"{API}/jobs/{job}/commit", headers=identity["headers"]).status_code == 200
@@ -109,7 +114,9 @@ PROTECTED = [
 ]
 
 
-@pytest.mark.parametrize(("method", "path", "body"), PROTECTED, ids=[f"{m} {p}" for m, p, _ in PROTECTED])
+@pytest.mark.parametrize(
+    ("method", "path", "body"), PROTECTED, ids=[f"{m} {p}" for m, p, _ in PROTECTED]
+)
 def test_protected_endpoint_refuses_anonymous_caller(client, method, path, body):
     headers = {"Idempotency-Key": str(uuid.uuid4())}
     assert call(client, method, path, headers, body).status_code == 401
@@ -121,10 +128,21 @@ def test_api_schema_is_not_published(client, path):
     assert client.get(path).status_code == 404
 
 
-@pytest.mark.parametrize("carrier", [
-    "empty", "scheme_only", "oversized", "basic", "prefixed", "double_scheme", "lowercase_scheme",
-    "cookie", "custom_header", "query",
-])
+@pytest.mark.parametrize(
+    "carrier",
+    [
+        "empty",
+        "scheme_only",
+        "oversized",
+        "basic",
+        "prefixed",
+        "double_scheme",
+        "lowercase_scheme",
+        "cookie",
+        "custom_header",
+        "query",
+    ],
+)
 def test_token_is_accepted_only_as_a_bearer_header(client, alice, carrier):
     token = alice["headers"]["Authorization"][7:]
     assert client.get(API + "/me", headers=alice["headers"]).status_code == 200
@@ -136,7 +154,9 @@ def test_token_is_accepted_only_as_a_bearer_header(client, alice, carrier):
     elif carrier == "oversized":
         headers = {"Authorization": "Bearer " + "A" * 300}
     elif carrier == "basic":
-        headers = {"Authorization": "Basic " + base64.b64encode(b"alice:" + token.encode()).decode()}
+        headers = {
+            "Authorization": "Basic " + base64.b64encode(b"alice:" + token.encode()).decode()
+        }
     elif carrier == "prefixed":
         headers = {"Authorization": "Bearer x" + token}
     elif carrier == "double_scheme":
@@ -157,7 +177,9 @@ def test_token_scopes_do_not_cross(client, alice):
     # A used enrollment session is gone, and was never an API token.
     assert client.get(API + "/jobs", headers=alice["enrollment"]).status_code == 401
     # An access token cannot use the enrollment endpoint.
-    assert client.post(API + "/auth/devices", headers=alice["headers"], json=device).status_code == 401
+    assert (
+        client.post(API + "/auth/devices", headers=alice["headers"], json=device).status_code == 401
+    )
     web = client.post(
         API + "/auth/web-login", json={"username": "alice", "password": "example-password-123"}
     ).json()
@@ -170,18 +192,28 @@ def test_token_scopes_do_not_cross(client, alice):
     assert client.get(API + "/me", headers=web_headers).status_code == 401
 
 
-@pytest.mark.parametrize("origin", [
-    "http://evil.example", "null", "http://127.0.0.1:8766.evil.example", "https://127.0.0.1:8766",
-    "http://127.0.0.1:8766/", "http://LOCALHOST:8766", "file://",
-    "http://localhost:8766@evil.example", "http://127.0.0.1:1",
-])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://evil.example",
+        "null",
+        "http://127.0.0.1:8766.evil.example",
+        "https://127.0.0.1:8766",
+        "http://127.0.0.1:8766/",
+        "http://LOCALHOST:8766",
+        "file://",
+        "http://localhost:8766@evil.example",
+        "http://127.0.0.1:1",
+    ],
+)
 def test_foreign_browser_origin_is_refused_without_cors_headers(client, origin):
     port = client.app.state.settings.port
     origin = origin.replace("8766", str(port))
     for response in (
         client.get(API + "/health", headers={"Origin": origin}),
         client.post(
-            API + "/auth/web-login", headers={"Origin": origin},
+            API + "/auth/web-login",
+            headers={"Origin": origin},
             json={"username": "alice", "password": "example-password-123"},
         ),
     ):
@@ -196,24 +228,48 @@ def test_foreign_host_header_gains_nothing_without_a_token(client):
     assert client.get(API + "/jobs", headers={"Host": "evil.example"}).status_code == 401
 
 
-@pytest.mark.parametrize("path", [
-    "/assets/../auth.py", "/assets/..%2fauth.py", "/assets/%2e%2e/auth.py", "/assets/..%5cauth.py",
-    "/assets/%252e%252e/auth.py", "/assets/....//auth.py", "/assets/..%2f..%2fpyproject.toml",
-    "/assets//../../auth.py", "/assets/%2e%2e%2f%2e%2e%2fjob_server/auth.py", "/..%2fjob_server/auth.py",
-    "/assets/..%2f__init__.py",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/assets/../auth.py",
+        "/assets/..%2fauth.py",
+        "/assets/%2e%2e/auth.py",
+        "/assets/..%5cauth.py",
+        "/assets/%252e%252e/auth.py",
+        "/assets/....//auth.py",
+        "/assets/..%2f..%2fpyproject.toml",
+        "/assets//../../auth.py",
+        "/assets/%2e%2e%2f%2e%2e%2fjob_server/auth.py",
+        "/..%2fjob_server/auth.py",
+        "/assets/..%2f__init__.py",
+    ],
+)
 def test_static_files_do_not_leave_the_web_root(client, path):
     response = client.get(path)
     assert response.status_code != 200
     assert b"scrypt" not in response.content and b"PLUGIN_VERSION" not in response.content
 
 
-@pytest.mark.parametrize("path", [
-    "/assets/....//auth.py", "/assets/..../auth.py", "/assets/.../x", "/assets/...%20/x",
-    "/assets/..%5c..%5cauth.py", "/assets/C:/Windows/win.ini", "/assets/app.js::$DATA",
-    "/assets/APP~1.JS", "/assets/con", "/assets/nul", "/assets/app.js.", "/assets/app.js%00",
-    "/assets/" + "." * 300, "/assets/" + "a/" * 400, "/assets/....//....//....//settings.json",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/assets/....//auth.py",
+        "/assets/..../auth.py",
+        "/assets/.../x",
+        "/assets/...%20/x",
+        "/assets/..%5c..%5cauth.py",
+        "/assets/C:/Windows/win.ini",
+        "/assets/app.js::$DATA",
+        "/assets/APP~1.JS",
+        "/assets/con",
+        "/assets/nul",
+        "/assets/app.js.",
+        "/assets/app.js%00",
+        "/assets/" + "." * 300,
+        "/assets/" + "a/" * 400,
+        "/assets/....//....//....//settings.json",
+    ],
+)
 def test_odd_static_path_is_not_found_and_never_a_server_error(client, path):
     """Names of dots resolve oddly on Windows; the lookup once raised instead of refusing."""
     response = client.get(path)
@@ -223,31 +279,60 @@ def test_odd_static_path_is_not_found_and_never_a_server_error(client, path):
     assert b"scrypt" not in response.content and b"data_dir" not in response.content
 
 
-@pytest.mark.parametrize("extra", [
-    {"owner_id": "00000000-0000-0000-0000-000000000000"},
-    {"priority": 1000},
-    {"force_run": True},
-    {"state": "DONE"},
-    {"work_root": "C:/"},
-    {"archive_path": "C:/"},
-    {"held": False},
-    {"role": "admin"},
-    {"shell": "bash"},
-    {"command": "who\x00ami"},
-    {"command": "   "},
-    {"resources": {"cpus_per_task": -1}},
-    {"resources": {"cpus_per_task": True}},
-    {"resources": {"cpus_per_task": 1, "nodes": 4}},
-], ids=lambda extra: next(iter(extra)))
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"owner_id": "00000000-0000-0000-0000-000000000000"},
+        {"priority": 1000},
+        {"force_run": True},
+        {"state": "DONE"},
+        {"work_root": "C:/"},
+        {"archive_path": "C:/"},
+        {"held": False},
+        {"role": "admin"},
+        {"shell": "bash"},
+        {"command": "who\x00ami"},
+        {"command": "   "},
+        {"resources": {"cpus_per_task": -1}},
+        {"resources": {"cpus_per_task": True}},
+        {"resources": {"cpus_per_task": 1, "nodes": 4}},
+    ],
+    ids=lambda extra: next(iter(extra)),
+)
 def test_job_cannot_set_privileged_or_unknown_fields(client, alice, extra):
     assert reserve(client, alice, **{"command": "whoami", **extra}).status_code == 400
     assert not client.app.state.db.rows("SELECT 1 FROM jobs")
 
 
 UNSAFE_PATHS = [
-    "../x", "a/../../x", "a\\b", "/abs", "C:/x", "a:b", "job.log", "JOB.LOG", "payload.ps1",
-    "moleditpy_run.sh", ".moleditpy_rc", ".server_process", "CON", "nul.txt", "com1", "LPT1.txt",
-    "a.", "a ", "a/./b", "a//b", "x\x00y", "a\nb", "x" * 300, "a*b", "a?b", 'a"b', "a|b", "a<b",
+    "../x",
+    "a/../../x",
+    "a\\b",
+    "/abs",
+    "C:/x",
+    "a:b",
+    "job.log",
+    "JOB.LOG",
+    "payload.ps1",
+    "moleditpy_run.sh",
+    ".moleditpy_rc",
+    ".server_process",
+    "CON",
+    "nul.txt",
+    "com1",
+    "LPT1.txt",
+    "a.",
+    "a ",
+    "a/./b",
+    "a//b",
+    "x\x00y",
+    "a\nb",
+    "x" * 300,
+    "a*b",
+    "a?b",
+    'a"b',
+    "a|b",
+    "a<b",
 ]
 
 
@@ -285,9 +370,17 @@ MALFORMED = [
 ]
 
 
-@pytest.mark.parametrize(("method", "path", "body"), MALFORMED, ids=[f"{m} {p[:28]} {i}" for i, (m, p, _) in enumerate(MALFORMED)])
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    MALFORMED,
+    ids=[f"{m} {p[:28]} {i}" for i, (m, p, _) in enumerate(MALFORMED)],
+)
 def test_malformed_input_is_a_client_error(client, alice, method, path, body):
-    headers = {**alice["headers"], "Idempotency-Key": str(uuid.uuid4()), "Content-Type": "application/json"}
+    headers = {
+        **alice["headers"],
+        "Idempotency-Key": str(uuid.uuid4()),
+        "Content-Type": "application/json",
+    }
     response = client.request(method, API + path, headers=headers, content=body)
     assert 400 <= response.status_code < 500
 
@@ -297,38 +390,73 @@ def test_job_needs_a_uuid_idempotency_key(client, alice, key):
     headers = dict(alice["headers"])
     if key is not None:
         headers["Idempotency-Key"] = key
-    assert client.post(API + "/jobs", headers=headers, json={"command": "whoami"}).status_code == 400
+    assert (
+        client.post(API + "/jobs", headers=headers, json={"command": "whoami"}).status_code == 400
+    )
 
 
 TRAVERSAL = [
-    "../../../secret.txt", "..%2f..%2f..%2fsecret.txt", "%2e%2e/%2e%2e/%2e%2e/secret.txt",
-    "%2e%2e%2f%2e%2e%2f%2e%2e%2fsecret.txt", "..%5c..%5c..%5csecret.txt",
-    "....//....//....//secret.txt", "%252e%252e/%252e%252e/%252e%252e/secret.txt",
-    "sub/../../../../secret.txt", "sub%2f..%2f..%2f..%2f..%2fsecret.txt", "C%3A/Windows/win.ini",
-    "%5c%5c%3f%5cC%3A%5cWindows%5cwin.ini", "out.txt%3A%3A$DATA", "out.txt.", "out.txt%20",
-    "out.txt%00", "out.txt%00.png", "CON", "NUL", "nul.txt", "job.log", "JOB.LOG", ".moleditpy_rc",
-    "payload.ps1", "PAYLOAD.PS1", "moleditpy_run.ps1", "moleditpy_run.sh", ".server_process",
-    "sub", "%2e", "..%00",
+    "../../../secret.txt",
+    "..%2f..%2f..%2fsecret.txt",
+    "%2e%2e/%2e%2e/%2e%2e/secret.txt",
+    "%2e%2e%2f%2e%2e%2f%2e%2e%2fsecret.txt",
+    "..%5c..%5c..%5csecret.txt",
+    "....//....//....//secret.txt",
+    "%252e%252e/%252e%252e/%252e%252e/secret.txt",
+    "sub/../../../../secret.txt",
+    "sub%2f..%2f..%2f..%2f..%2fsecret.txt",
+    "C%3A/Windows/win.ini",
+    "%5c%5c%3f%5cC%3A%5cWindows%5cwin.ini",
+    "out.txt%3A%3A$DATA",
+    "out.txt.",
+    "out.txt%20",
+    "out.txt%00",
+    "out.txt%00.png",
+    "CON",
+    "NUL",
+    "nul.txt",
+    "job.log",
+    "JOB.LOG",
+    ".moleditpy_rc",
+    "payload.ps1",
+    "PAYLOAD.PS1",
+    "moleditpy_run.ps1",
+    "moleditpy_run.sh",
+    ".server_process",
+    "sub",
+    "%2e",
+    "..%00",
 ]
 
 
 @pytest.mark.parametrize("payload", TRAVERSAL)
 def test_download_and_stat_stay_inside_the_job(client, alice, payload):
     job = committed_job(client, alice)
-    assert client.get(f"{API}/jobs/{job}/files/out.txt", headers=alice["headers"]).content == b"result"
+    assert (
+        client.get(f"{API}/jobs/{job}/files/out.txt", headers=alice["headers"]).content == b"result"
+    )
     download = client.get(f"{API}/jobs/{job}/files/{payload}", headers=alice["headers"])
     assert download.status_code in (400, 404) and MARKER not in download.content
     for raw in (True, False):
         # Once as the client wrote it, once as a correctly encoded parameter.
         stat = (
-            client.get(f"{API}/browse/stat?path={job}/{payload}&digest=true", headers=alice["headers"])
-            if raw else
-            client.get(f"{API}/browse/stat", params={"path": f"{job}/{payload}", "digest": "true"},
-                       headers=alice["headers"])
+            client.get(
+                f"{API}/browse/stat?path={job}/{payload}&digest=true", headers=alice["headers"]
+            )
+            if raw
+            else client.get(
+                f"{API}/browse/stat",
+                params={"path": f"{job}/{payload}", "digest": "true"},
+                headers=alice["headers"],
+            )
         )
         assert MARKER not in stat.content
-        assert stat.status_code in (400, 404) or (payload == "sub" and stat.json()["type"] == "directory")
-        listing = client.get(f"{API}/browse", params={"path": f"{job}/{payload}"}, headers=alice["headers"])
+        assert stat.status_code in (400, 404) or (
+            payload == "sub" and stat.json()["type"] == "directory"
+        )
+        listing = client.get(
+            f"{API}/browse", params={"path": f"{job}/{payload}"}, headers=alice["headers"]
+        )
         assert MARKER not in listing.content and b"secret.txt" not in listing.content
 
 
@@ -358,14 +486,20 @@ def test_reserved_file_is_not_served_under_its_short_name(client, alice, reserve
     assert (work / alias).read_bytes() == MARKER  # the alias really opens the reserved file
     download = client.get(f"{API}/jobs/{job}/files/{alias}", headers=alice["headers"])
     assert download.status_code == 400 and MARKER not in download.content
-    stat = client.get(f"{API}/browse/stat", params={"path": f"{job}/{alias}", "digest": "true"},
-                      headers=alice["headers"])
+    stat = client.get(
+        f"{API}/browse/stat",
+        params={"path": f"{job}/{alias}", "digest": "true"},
+        headers=alice["headers"],
+    )
     assert stat.status_code == 400
     # An ordinary file stays reachable under its own alias and its own name.
     (work / "a long result name.txt").write_bytes(b"result")
     ordinary = short_name(work / "a long result name.txt")
     for name in filter(None, ("a long result name.txt", ordinary)):
-        assert client.get(f"{API}/jobs/{job}/files/{name}", headers=alice["headers"]).content == b"result"
+        assert (
+            client.get(f"{API}/jobs/{job}/files/{name}", headers=alice["headers"]).content
+            == b"result"
+        )
 
 
 def test_reserved_name_is_judged_by_the_resolved_path(tmp_path, monkeypatch):
@@ -388,18 +522,36 @@ def test_reserved_name_is_judged_by_the_resolved_path(tmp_path, monkeypatch):
     assert files.contained(tmp_path, "out.txt") == tmp_path / "out.txt"
 
 
-@pytest.mark.parametrize("form", ["..%2f..%2fcontrol", "%2e%2e", "{job}%2f..", "{JOB}", "{{{job}}}", "{hex}"])
+@pytest.mark.parametrize(
+    "form", ["..%2f..%2fcontrol", "%2e%2e", "{job}%2f..", "{JOB}", "{{{job}}}", "{hex}"]
+)
 def test_job_id_must_be_the_exact_identifier(client, alice, form):
     job = committed_job(client, alice)
     identifier = form.format(job=job, JOB=job.upper(), hex=job.replace("-", ""))
-    for route in (f"/jobs/{identifier}/files/out.txt", f"/jobs/{identifier}/log", f"/jobs/{identifier}/archive"):
+    for route in (
+        f"/jobs/{identifier}/files/out.txt",
+        f"/jobs/{identifier}/log",
+        f"/jobs/{identifier}/archive",
+    ):
         assert client.get(API + route, headers=alice["headers"]).status_code in (400, 404)
 
 
-@pytest.mark.parametrize("value", ["bytes=abc", "bytes=5-1", "bytes=0-0,2-3", "bytes=-5", "items=0-1", "bytes=99999999999999999999-"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "bytes=abc",
+        "bytes=5-1",
+        "bytes=0-0,2-3",
+        "bytes=-5",
+        "items=0-1",
+        "bytes=99999999999999999999-",
+    ],
+)
 def test_malformed_range_is_rejected(client, alice, value):
     job = committed_job(client, alice)
-    response = client.get(f"{API}/jobs/{job}/files/out.txt", headers={**alice["headers"], "Range": value})
+    response = client.get(
+        f"{API}/jobs/{job}/files/out.txt", headers={**alice["headers"], "Range": value}
+    )
     assert response.status_code == 416
 
 
@@ -424,7 +576,8 @@ def test_links_planted_inside_a_job_are_not_served(client, alice, tmp_path_facto
     if os.name == "nt":
         created = subprocess.run(
             ["cmd", "/c", "mklink", "/J", str(work / "junction"), str(outside)],
-            capture_output=True, check=False,
+            capture_output=True,
+            check=False,
         )
         if created.returncode == 0:
             planted.append("junction/secret.txt")
@@ -433,8 +586,11 @@ def test_links_planted_inside_a_job_are_not_served(client, alice, tmp_path_facto
     for path in planted:
         response = client.get(f"{API}/jobs/{job}/files/{path}", headers=alice["headers"])
         assert response.status_code in (400, 404) and MARKER not in response.content, path
-        stat = client.get(f"{API}/browse/stat", params={"path": f"{job}/{path}", "digest": "true"},
-                          headers=alice["headers"])
+        stat = client.get(
+            f"{API}/browse/stat",
+            params={"path": f"{job}/{path}", "digest": "true"},
+            headers=alice["headers"],
+        )
         assert stat.status_code in (400, 404), path
     roots = {path.split("/")[0] for path in planted}
     manifest = client.get(f"{API}/jobs/{job}/files", headers=alice["headers"]).json()
@@ -446,16 +602,21 @@ def test_links_planted_inside_a_job_are_not_served(client, alice, tmp_path_facto
     names = zipfile.ZipFile(io.BytesIO(archive.content)).namelist()
     assert "out.txt" in names and not any("secret" in name for name in names)
     for root in roots - {"hard.txt", "sym.txt"}:
-        linked = client.get(f"{API}/jobs/{job}/archive", params={"path": root}, headers=alice["headers"])
+        linked = client.get(
+            f"{API}/jobs/{job}/archive", params={"path": root}, headers=alice["headers"]
+        )
         assert linked.status_code in (400, 404) and MARKER not in linked.content
 
 
 def test_upload_is_bound_to_owner_manifest_and_state(client, alice):
     bob = enroll(client, "bob")
     digest = hashlib.sha256(b"hello").hexdigest()
-    job = reserve(client, alice, files=[{"path": "in.txt", "size": 5, "sha256": digest}]).json()["id"]
+    job = reserve(client, alice, files=[{"path": "in.txt", "size": 5, "sha256": digest}]).json()[
+        "id"
+    ]
     put = lambda who, path, data, total: client.put(  # noqa: E731
-        f"{API}/jobs/{job}/files/{path}", content=data,
+        f"{API}/jobs/{job}/files/{path}",
+        content=data,
         headers={**who["headers"], "Content-Range": f"bytes 0-{len(data) - 1}/{total}"},
     )
     assert put(alice, "other.txt", b"x", 1).status_code == 404
@@ -464,17 +625,27 @@ def test_upload_is_bound_to_owner_manifest_and_state(client, alice):
     assert put(alice, "in.txt", b"x" * 50, 50).status_code == 400
     assert client.post(f"{API}/jobs/{job}/commit", headers=bob["headers"]).status_code == 404
     assert client.post(f"{API}/jobs/{job}/commit", headers=alice["headers"]).status_code == 409
-    assert client.get(f"{API}/browse", params={"path": job}, headers=alice["headers"]).status_code == 409
+    assert (
+        client.get(f"{API}/browse", params={"path": job}, headers=alice["headers"]).status_code
+        == 409
+    )
     assert put(alice, "in.txt", b"hello", 5).status_code == 200
     assert client.post(f"{API}/jobs/{job}/commit", headers=alice["headers"]).status_code == 200
     assert put(alice, "in.txt", b"hello", 5).status_code == 409
 
 
 OTHER_USER = [
-    ("GET", "/jobs/{job}"), ("GET", "/jobs/{job}/log"), ("GET", "/jobs/{job}/files"),
-    ("GET", "/jobs/{job}/files/out.txt"), ("GET", "/jobs/{job}/archive"), ("GET", "/jobs/{job}/uploads"),
-    ("POST", "/jobs/{job}/cancel"), ("POST", "/jobs/{job}/commit"), ("GET", "/browse?path={job}"),
-    ("GET", "/browse/stat?path={job}/out.txt"), ("GET", "/browse?path={job}/sub"),
+    ("GET", "/jobs/{job}"),
+    ("GET", "/jobs/{job}/log"),
+    ("GET", "/jobs/{job}/files"),
+    ("GET", "/jobs/{job}/files/out.txt"),
+    ("GET", "/jobs/{job}/archive"),
+    ("GET", "/jobs/{job}/uploads"),
+    ("POST", "/jobs/{job}/cancel"),
+    ("POST", "/jobs/{job}/commit"),
+    ("GET", "/browse?path={job}"),
+    ("GET", "/browse/stat?path={job}/out.txt"),
+    ("GET", "/browse?path={job}/sub"),
 ]
 
 
@@ -482,9 +653,13 @@ OTHER_USER = [
 def test_another_users_job_is_invisible(client, alice, method, path):
     bob = enroll(client, "bob")
     job = committed_job(client, alice)
-    response = call(client, method, path.format(job=job), bob["headers"], {} if method == "POST" else None)
+    response = call(
+        client, method, path.format(job=job), bob["headers"], {} if method == "POST" else None
+    )
     assert response.status_code == 404 and b"result" not in response.content
-    assert client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (job,))["state"] == "PENDING"
+    assert (
+        client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (job,))["state"] == "PENDING"
+    )
 
 
 def test_another_users_job_cannot_be_listed_chained_or_its_device_revoked(client, alice):
@@ -495,11 +670,15 @@ def test_another_users_job_cannot_be_listed_chained_or_its_device_revoked(client
     assert reserve(client, bob, after_job=job).status_code == 404
     revoke = client.post(f"{API}/me/devices/{alice['device_id']}/revoke", headers=bob["headers"])
     assert revoke.status_code == 404
-    assert client.get(f"{API}/jobs/{job}/files/out.txt", headers=alice["headers"]).status_code == 200
+    assert (
+        client.get(f"{API}/jobs/{job}/files/out.txt", headers=alice["headers"]).status_code == 200
+    )
 
 
 ADMIN_ONLY = [
-    ("GET", "/admin/users", None), ("GET", "/admin/jobs", None), ("GET", "/admin/events", None),
+    ("GET", "/admin/users", None),
+    ("GET", "/admin/jobs", None),
+    ("GET", "/admin/events", None),
     ("GET", "/admin/devices", None),
     ("POST", "/admin/users", {"username": "evil", "password": "evil-password", "role": "admin"}),
     ("POST", "/admin/users/{self}/role", {"role": "admin"}),
@@ -520,12 +699,16 @@ ADMIN_ONLY = [
 ]
 
 
-@pytest.mark.parametrize(("method", "path", "body"), ADMIN_ONLY, ids=[f"{m} {p}" for m, p, _ in ADMIN_ONLY])
+@pytest.mark.parametrize(
+    ("method", "path", "body"), ADMIN_ONLY, ids=[f"{m} {p}" for m, p, _ in ADMIN_ONLY]
+)
 def test_ordinary_user_cannot_reach_administration(client, method, path, body):
     admin = enroll(client, "admin", "admin")
     bob = enroll(client, "bob")
     job = committed_job(client, bob)
-    path = path.format(self=bob["user"]["id"], admin=admin["user"]["id"], job=job, device=admin["device_id"])
+    path = path.format(
+        self=bob["user"]["id"], admin=admin["user"]["id"], job=job, device=admin["device_id"]
+    )
     assert call(client, method, path, bob["headers"], body).status_code == 403
     db = client.app.state.db
     assert db.one("SELECT role FROM users WHERE id=?", (bob["user"]["id"],))["role"] == "user"
@@ -547,15 +730,18 @@ def test_administrator_cannot_lock_itself_out_or_skip_its_own_password(client):
     assert client.get(API + "/admin/users", headers=admin["headers"]).status_code == 200
 
 
-@pytest.mark.parametrize("body", [
-    {"username": "weak", "password": "abc"},
-    {"username": "../x", "password": "long-enough-password"},
-    {"username": "a b", "password": "long-enough-password"},
-    {"username": "x" * 65, "password": "long-enough-password"},
-    {"username": "ok", "password": "long-enough-password", "role": "deleted"},
-    {"username": "ok", "password": "long-enough-password", "role": "root"},
-    {"username": "ok", "password": "long-enough-password", "enabled": False},
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"username": "weak", "password": "abc"},
+        {"username": "../x", "password": "long-enough-password"},
+        {"username": "a b", "password": "long-enough-password"},
+        {"username": "x" * 65, "password": "long-enough-password"},
+        {"username": "ok", "password": "long-enough-password", "role": "deleted"},
+        {"username": "ok", "password": "long-enough-password", "role": "root"},
+        {"username": "ok", "password": "long-enough-password", "enabled": False},
+    ],
+)
 def test_administrator_cannot_create_a_malformed_account(client, body):
     admin = enroll(client, "admin", "admin")
     assert client.post(API + "/admin/users", headers=admin["headers"], json=body).status_code == 400
@@ -567,14 +753,21 @@ def test_sessions_end_with_disable_and_device_revocation(client):
     bob = enroll(client, "bob")
     user = bob["user"]["id"]
     challenge = {"device_id": bob["device_id"]}
-    assert client.post(f"{API}/admin/users/{user}/disable", headers=admin["headers"]).status_code == 200
+    assert (
+        client.post(f"{API}/admin/users/{user}/disable", headers=admin["headers"]).status_code
+        == 200
+    )
     assert client.get(API + "/me", headers=bob["headers"]).status_code == 401
     assert client.post(API + "/auth/challenge", json=challenge).status_code == 401
-    assert client.post(f"{API}/admin/users/{user}/enable", headers=admin["headers"]).status_code == 200
+    assert (
+        client.post(f"{API}/admin/users/{user}/enable", headers=admin["headers"]).status_code == 200
+    )
     # Enabling the account again does not bring the old token back.
     assert client.get(API + "/me", headers=bob["headers"]).status_code == 401
     assert client.post(API + "/auth/challenge", json=challenge).status_code == 200
-    revoked = client.post(f"{API}/admin/devices/{bob['device_id']}/revoke", headers=admin["headers"])
+    revoked = client.post(
+        f"{API}/admin/devices/{bob['device_id']}/revoke", headers=admin["headers"]
+    )
     assert revoked.status_code == 200
     assert client.post(API + "/auth/challenge", json=challenge).status_code == 401
 
@@ -586,12 +779,15 @@ def test_stale_session_cannot_administer_or_enroll(client):
     stale = client.get(API + "/admin/users", headers=admin["headers"])
     assert stale.status_code == 401 and stale.json()["code"] == "reauthenticate"
     created = client.post(
-        API + "/admin/users", headers=admin["headers"],
+        API + "/admin/users",
+        headers=admin["headers"],
         json={"username": "late", "password": "late-password"},
     )
     assert created.status_code == 401
     device = {"device_id": str(uuid.uuid4()), "public_key": KEY}
-    assert client.post(API + "/me/devices", headers=admin["headers"], json=device).status_code == 401
+    assert (
+        client.post(API + "/me/devices", headers=admin["headers"], json=device).status_code == 401
+    )
     # Ordinary access continues until the token itself expires.
     assert client.get(API + "/me", headers=admin["headers"]).status_code == 200
 
@@ -605,9 +801,11 @@ def test_challenge_cannot_be_replayed_forged_or_moved_to_another_device(client, 
     bob = enroll(client, "bob")
     device = alice["device_id"]
     request = lambda: client.post(API + "/auth/challenge", json={"device_id": device}).json()  # noqa: E731
-    token = lambda who, nonce, signature: client.post(  # noqa: E731
-        API + "/auth/token", json={"device_id": who, "nonce": nonce, "signature": signature}
-    ).status_code
+    token = lambda who, nonce, signature: (  # noqa: E731
+        client.post(  # noqa: E731
+            API + "/auth/token", json={"device_id": who, "nonce": nonce, "signature": signature}
+        ).status_code
+    )
 
     challenge = request()
     good = sign(alice["key"], challenge, device)
@@ -624,7 +822,10 @@ def test_challenge_cannot_be_replayed_forged_or_moved_to_another_device(client, 
     other = bob["device_id"]
     assert token(other, challenge["nonce"], sign(bob["key"], challenge, other)) == 401
     assert token(device, challenge["nonce"], "not base64 !!") == 401
-    assert client.post(API + "/auth/challenge", json={"device_id": str(uuid.uuid4())}).status_code == 401
+    assert (
+        client.post(API + "/auth/challenge", json={"device_id": str(uuid.uuid4())}).status_code
+        == 401
+    )
 
 
 def test_enrolled_device_key_cannot_be_replaced(client, alice):
@@ -632,7 +833,8 @@ def test_enrolled_device_key_cannot_be_replaced(client, alice):
         API + "/auth/login", json={"username": "alice", "password": "example-password-123"}
     ).json()
     response = client.post(
-        API + "/auth/devices", headers={"Authorization": "Bearer " + session["token"]},
+        API + "/auth/devices",
+        headers={"Authorization": "Bearer " + session["token"]},
         json={"device_id": alice["device_id"], "public_key": KEY},
     )
     assert response.status_code == 409
@@ -657,26 +859,43 @@ def test_login_failure_reveals_nothing_and_echoes_nothing(client, alice):
 
 def test_password_guessing_is_capped_and_forwarded_headers_do_not_reset_it(client, alice):
     client.app.state.auth.attempts.clear()
-    guess = lambda headers=None: client.post(  # noqa: E731
-        API + "/auth/login", headers=headers, json={"username": "alice", "password": "a-wrong-guess"}
-    ).status_code
+    guess = lambda headers=None: (  # noqa: E731
+        client.post(  # noqa: E731
+            API + "/auth/login",
+            headers=headers,
+            json={"username": "alice", "password": "a-wrong-guess"},
+        ).status_code
+    )
     assert [guess() for _ in range(20)] == [401] * 20
     assert guess() == 429
-    spoofed = {"X-Forwarded-For": "203.0.113.9", "X-Real-IP": "203.0.113.9", "Forwarded": "for=203.0.113.9"}
+    spoofed = {
+        "X-Forwarded-For": "203.0.113.9",
+        "X-Real-IP": "203.0.113.9",
+        "Forwarded": "for=203.0.113.9",
+    }
     assert guess(spoofed) == 429
     body = {"username": "alice", "password": "example-password-123"}
     assert client.post(API + "/auth/web-login", json=body).status_code == 429
-    assert client.post(API + "/auth/challenge", json={"device_id": alice["device_id"]}).status_code == 429
+    assert (
+        client.post(API + "/auth/challenge", json={"device_id": alice["device_id"]}).status_code
+        == 429
+    )
     # The limit covers sign-in only; a signed-in user keeps working.
     assert client.get(API + "/jobs", headers=alice["headers"]).status_code == 200
 
 
 QUEUE_NEIGHBOUR = [
-    ("GET", "/jobs/{job}"), ("GET", "/jobs/{job}/log"), ("GET", "/jobs/{job}/files"),
-    ("GET", "/jobs/{job}/archive"), ("GET", "/jobs/{job}/uploads"), ("POST", "/jobs/{job}/cancel"),
+    ("GET", "/jobs/{job}"),
+    ("GET", "/jobs/{job}/log"),
+    ("GET", "/jobs/{job}/files"),
+    ("GET", "/jobs/{job}/archive"),
+    ("GET", "/jobs/{job}/uploads"),
+    ("POST", "/jobs/{job}/cancel"),
     ("POST", "/jobs/{job}/note"),
-    ("GET", "/browse?path={job}"), ("POST", "/admin/jobs/{job}/priority"),
-    ("POST", "/admin/jobs/{job}/force-run"), ("POST", "/admin/jobs/{job}/owner"),
+    ("GET", "/browse?path={job}"),
+    ("POST", "/admin/jobs/{job}/priority"),
+    ("POST", "/admin/jobs/{job}/force-run"),
+    ("POST", "/admin/jobs/{job}/owner"),
 ]
 HOSTILE_NAME = "<img src=x onerror=alert(1)>"
 
@@ -698,69 +917,121 @@ def test_shared_queue_gives_a_neighbour_nothing_to_act_on(client, alice):
     own, other = response.json()["waiting"]
     assert own["job_id"] == mine and other["job_id"] is None
     assert other["name"] == HOSTILE_NAME  # carried as data; the page writes it as text
-    allowed = {"job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "priority",
-               "position", "display_state", "force_run"}
+    allowed = {
+        "job_id",
+        "name",
+        "note",
+        "owner",
+        "mine",
+        "cpus",
+        "memory_mb",
+        "gpus",
+        "priority",
+        "position",
+        "display_state",
+        "force_run",
+    }
     assert set(own) == allowed and set(other) == allowed
     detail = client.get(f"{API}/jobs/{mine}", headers=alice["headers"]).json()
     assert detail["queue_ahead"] == 0 and "username" not in detail
 
 
-@pytest.mark.parametrize(("method", "path"), QUEUE_NEIGHBOUR, ids=[f"{m} {p}" for m, p in QUEUE_NEIGHBOUR])
+@pytest.mark.parametrize(
+    ("method", "path"), QUEUE_NEIGHBOUR, ids=[f"{m} {p}" for m, p in QUEUE_NEIGHBOUR]
+)
 def test_job_seen_in_the_queue_is_still_out_of_reach(client, alice, method, path):
     bob, _, theirs = waiting_neighbours(client, alice)
     body = None
     if method == "POST":
         body = (
-            {"user_id": alice["user"]["id"]} if path.endswith("/owner")
-            else {"note": "alice was here"} if path.endswith("/note")
+            {"user_id": alice["user"]["id"]}
+            if path.endswith("/owner")
+            else {"note": "alice was here"}
+            if path.endswith("/note")
             else {"priority": 9, "force_run": True}
         )
     response = call(client, method, path.format(job=theirs), alice["headers"], body)
     assert response.status_code == (403 if "/admin/" in path else 404)
-    row = client.app.state.db.one("SELECT state,priority,force_run,owner_id FROM jobs WHERE id=?", (theirs,))
+    row = client.app.state.db.one(
+        "SELECT state,priority,force_run,owner_id FROM jobs WHERE id=?", (theirs,)
+    )
     assert (row["state"], row["priority"], row["force_run"]) == ("PENDING", 0, 0)
     assert row["owner_id"] == bob["user"]["id"]
     spec = client.app.state.db.one("SELECT spec FROM jobs WHERE id=?", (theirs,))["spec"]
     assert "alice was here" not in spec
 
 
-@pytest.mark.parametrize("query", [
-    "?limit=-1", "?offset=99999999999999999999", "?all=true&admin=1", "?job_id={job}",
-    "?owner=bob'%20OR%201=1--", "?role=admin", "?" + "a=b&" * 2000,
-])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?limit=-1",
+        "?offset=99999999999999999999",
+        "?all=true&admin=1",
+        "?job_id={job}",
+        "?owner=bob'%20OR%201=1--",
+        "?role=admin",
+        "?" + "a=b&" * 2000,
+    ],
+)
 def test_queue_query_parameters_reveal_nothing_more(client, alice, query):
     _, _, theirs = waiting_neighbours(client, alice)
     response = client.get(API + "/queue" + query.format(job=theirs), headers=alice["headers"])
     assert response.status_code in (200, 400) and theirs not in response.text
     if response.status_code == 200:
-        assert [entry["job_id"] for entry in response.json()["waiting"] if not entry["mine"]] == [None]
+        assert [entry["job_id"] for entry in response.json()["waiting"] if not entry["mine"]] == [
+            None
+        ]
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
 def test_queue_is_read_only(client, alice, method):
     headers = {**alice["headers"], "Idempotency-Key": str(uuid.uuid4())}
-    assert call(client, method, "/queue", headers, None if method == "DELETE" else {}).status_code == 405
+    assert (
+        call(client, method, "/queue", headers, None if method == "DELETE" else {}).status_code
+        == 405
+    )
 
 
 def test_queue_refuses_enrollment_and_ended_sessions(client, alice):
     bob, _, theirs = waiting_neighbours(client, alice)
     admin = enroll(client, "root", "admin")
     assert client.get(API + "/queue", headers=bob["enrollment"]).status_code == 401
-    assert client.get(API + "/queue", headers={"Authorization": alice["headers"]["Authorization"][:-2]}).status_code == 401
-    disabled = client.post(f"{API}/admin/users/{bob['user']['id']}/disable", headers=admin["headers"])
+    assert (
+        client.get(
+            API + "/queue", headers={"Authorization": alice["headers"]["Authorization"][:-2]}
+        ).status_code
+        == 401
+    )
+    disabled = client.post(
+        f"{API}/admin/users/{bob['user']['id']}/disable", headers=admin["headers"]
+    )
     assert disabled.status_code == 200, disabled.text
     assert client.get(API + "/queue", headers=bob["headers"]).status_code == 401
     # The disabled user's job is still in line, and still without its ID for a neighbour.
     listed = client.get(API + "/queue", headers=alice["headers"])
     assert theirs not in listed.text and len(listed.json()["waiting"]) == 2
-    assert client.post(f"{API}/admin/users/{bob['user']['id']}/enable", headers=admin["headers"]).status_code == 200
+    assert (
+        client.post(
+            f"{API}/admin/users/{bob['user']['id']}/enable", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
     assert client.get(API + "/queue", headers=bob["headers"]).status_code == 401
 
 
-@pytest.mark.parametrize("guess", [
-    "MOLEDI~1.PS1", "MOLEDI~2.PS1", "moledi~1.ps1", "MOLEDI~1.SH", "MOLEDI~1", "SERVER~1",
-    "PAYLOA~1.PS1", "JOB~1.LOG",
-])
+@pytest.mark.parametrize(
+    "guess",
+    [
+        "MOLEDI~1.PS1",
+        "MOLEDI~2.PS1",
+        "moledi~1.ps1",
+        "MOLEDI~1.SH",
+        "MOLEDI~1",
+        "SERVER~1",
+        "PAYLOA~1.PS1",
+        "JOB~1.LOG",
+    ],
+)
 def test_guessed_short_name_serves_no_reserved_file(client, alice, guess):
     """As an attacker would try it: guessing the alias, with every reserved file present."""
     job = committed_job(client, alice)
@@ -774,8 +1045,11 @@ def test_guessed_short_name_serves_no_reserved_file(client, alice, guess):
     for who in (alice, enroll(client, "root", "admin")):
         download = client.get(f"{API}/jobs/{job}/files/{guess}", headers=who["headers"])
         assert MARKER not in download.content
-        stat = client.get(f"{API}/browse/stat", params={"path": f"{job}/{guess}", "digest": "true"},
-                          headers=who["headers"])
+        stat = client.get(
+            f"{API}/browse/stat",
+            params={"path": f"{job}/{guess}", "digest": "true"},
+            headers=who["headers"],
+        )
         assert stat.status_code in (200, 400, 404)
         if stat.status_code == 200:
             assert stat.json()["sha256"] != hashlib.sha256(MARKER).hexdigest()
@@ -783,24 +1057,42 @@ def test_guessed_short_name_serves_no_reserved_file(client, alice, guess):
     assert archive.status_code == 200 and MARKER not in archive.content
     listing = client.get(f"{API}/browse", params={"path": job}, headers=alice["headers"]).json()
     assert {entry["name"] for entry in listing["entries"]} == {
-        "in.txt", "out.txt", "sub", "moleditpy_run.ps1", "moleditpy_run.sh", "payload.ps1", "job.log",
+        "in.txt",
+        "out.txt",
+        "sub",
+        "moleditpy_run.ps1",
+        "moleditpy_run.sh",
+        "payload.ps1",
+        "job.log",
     }
 
 
 # Sweeps added by the penetration test of 0.13.2.
 
+
 def test_hold_is_refused_to_a_stranger_and_outside_the_waiting_state(client, alice):
     bob = enroll(client, "bob")
     job = pending(client, alice)
-    hold = lambda who, target=job, body={"held": True}: client.post(  # noqa: E731
-        f"{API}/jobs/{target}/hold", headers=who, json=body
-    ).status_code
+    hold = lambda who, target=job, body={"held": True}: (  # noqa: E731
+        client.post(  # noqa: E731
+            f"{API}/jobs/{target}/hold", headers=who, json=body
+        ).status_code
+    )
     assert hold(bob["headers"]) == 404
     assert hold(alice["enrollment"]) == 401
     assert hold(alice["headers"], NOBODY) == 404
-    for body in ({"held": "yes"}, {"held": 1}, {"held": None}, {}, {"held": True, "force_run": True}):
+    for body in (
+        {"held": "yes"},
+        {"held": 1},
+        {"held": None},
+        {},
+        {"held": True, "force_run": True},
+    ):
         assert hold(alice["headers"], body=body) == 400
-    assert client.app.state.db.one("SELECT held,force_run FROM jobs WHERE id=?", (job,)) == {"held": 0, "force_run": 0}
+    assert client.app.state.db.one("SELECT held,force_run FROM jobs WHERE id=?", (job,)) == {
+        "held": 0,
+        "force_run": 0,
+    }
     with client.app.state.db.transaction() as connection:
         connection.execute("UPDATE jobs SET state='DONE' WHERE id=?", (job,))
     assert hold(alice["headers"]) == 409
@@ -808,9 +1100,18 @@ def test_hold_is_refused_to_a_stranger_and_outside_the_waiting_state(client, ali
     assert hold(alice["headers"], uploading) == 409
 
 
-@pytest.mark.parametrize("query", [
-    "since=-1", "since=1e12", "since=nan", "since=inf", "since=abc", "since=1;DROP TABLE jobs", "since=" + "9" * 400,
-])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "since=-1",
+        "since=1e12",
+        "since=nan",
+        "since=inf",
+        "since=abc",
+        "since=1;DROP TABLE jobs",
+        "since=" + "9" * 400,
+    ],
+)
 def test_history_query_is_strict(client, alice, query):
     response = client.get(f"{API}/system/resources/history?{query}", headers=alice["headers"])
     assert response.status_code == 400
@@ -821,15 +1122,20 @@ def test_history_and_resources_name_no_job_or_user(client, alice):
     job = pending(client, alice, name="alice-secret-name", command="secret-program --alice")
     client.app.state.scheduler.history.sample()
     history = client.get(
-        f"{API}/system/resources/history?since=0&owner=alice&job_id={job}&limit=999999", headers=bob["headers"]
+        f"{API}/system/resources/history?since=0&owner=alice&job_id={job}&limit=999999",
+        headers=bob["headers"],
     )
     assert history.status_code == 200
     assert set(history.json()) == {"interval", "keep_seconds", "fields", "now", "samples"}
-    assert history.json()["samples"] and all(len(row) == 7 for row in history.json()["samples"])
+    assert history.json()["samples"] and all(
+        len(row) == len(history.json()["fields"]) for row in history.json()["samples"]
+    )
     resources = client.get(API + "/system/resources", headers=bob["headers"])
     for response in (history, resources):
         assert not any(text in response.text for text in (job, "alice", "secret-program"))
-    assert client.get(API + "/system/resources/history", headers=bob["enrollment"]).status_code == 401
+    assert (
+        client.get(API + "/system/resources/history", headers=bob["enrollment"]).status_code == 401
+    )
 
 
 def test_deleted_account_cannot_sign_in_or_be_revived(client):
@@ -839,9 +1145,14 @@ def test_deleted_account_cannot_sign_in_or_be_revived(client):
     deleted = client.delete(f"{API}/admin/users/{user}", headers=admin["headers"])
     assert deleted.status_code == 200
     assert client.get(API + "/me", headers=bob["headers"]).status_code == 401
-    assert client.post(API + "/auth/challenge", json={"device_id": bob["device_id"]}).status_code == 401
+    assert (
+        client.post(API + "/auth/challenge", json={"device_id": bob["device_id"]}).status_code
+        == 401
+    )
     for username, password in (
-        ("bob", "example-password-123"), ("deleted-" + user, ""), ("deleted-" + user, "example-password-123"),
+        ("bob", "example-password-123"),
+        ("deleted-" + user, ""),
+        ("deleted-" + user, "example-password-123"),
     ):
         for route in ("/auth/login", "/auth/web-login"):
             response = client.post(API + route, json={"username": username, "password": password})
@@ -853,7 +1164,9 @@ def test_deleted_account_cannot_sign_in_or_be_revived(client):
         ("DELETE", f"/admin/users/{user}", None),
     ):
         assert call(client, method, path, admin["headers"], body).status_code == 404
-    row = client.app.state.db.one("SELECT role,enabled,password_hash FROM users WHERE id=?", (user,))
+    row = client.app.state.db.one(
+        "SELECT role,enabled,password_hash FROM users WHERE id=?", (user,)
+    )
     assert row == {"role": "deleted", "enabled": 0, "password_hash": ""}
 
 
@@ -861,9 +1174,17 @@ def test_password_change_needs_the_old_password_and_cannot_be_aimed(client, alic
     bob = enroll(client, "bob")
     before = client.app.state.db.rows("SELECT id,password_hash FROM users ORDER BY id")
     change = lambda body: client.post(API + "/me/password", headers=alice["headers"], json=body)  # noqa: E731
-    assert change({"current_password": "a-wrong-guess", "new_password": "new-password-123"}).status_code == 403
+    assert (
+        change(
+            {"current_password": "a-wrong-guess", "new_password": "new-password-123"}
+        ).status_code
+        == 403
+    )
     assert change({"new_password": "new-password-123"}).status_code == 400
-    assert change({"current_password": "example-password-123", "new_password": "abc"}).status_code == 400
+    assert (
+        change({"current_password": "example-password-123", "new_password": "abc"}).status_code
+        == 400
+    )
     aimed = {"current_password": "example-password-123", "new_password": "new-password-123"}
     for extra in ({"user_id": bob["user"]["id"]}, {"username": "bob"}, {"role": "admin"}):
         assert change({**aimed, **extra}).status_code == 400
@@ -878,30 +1199,48 @@ def test_activity_log_holds_no_password_or_token(client):
     client.post(API + "/auth/login", json={"username": "admin", "password": secret})
     client.post(API + "/auth/web-login", json={"username": "admin", "password": secret})
     created = client.post(
-        API + "/admin/users", headers=admin["headers"], json={"username": "carol", "password": secret}
+        API + "/admin/users",
+        headers=admin["headers"],
+        json={"username": "carol", "password": secret},
     )
     assert created.status_code == 201
-    session = client.post(API + "/auth/web-login", json={"username": "carol", "password": secret}).json()
+    session = client.post(
+        API + "/auth/web-login", json={"username": "carol", "password": secret}
+    ).json()
     carol = {"Authorization": "Bearer " + session["token"]}
     changed = client.post(
-        API + "/me/password", headers=carol, json={"current_password": secret, "new_password": secret + "-2"}
+        API + "/me/password",
+        headers=carol,
+        json={"current_password": secret, "new_password": secret + "-2"},
     )
     assert changed.status_code == 200
     reset = client.post(
-        f"{API}/admin/users/{created.json()['id']}/password", headers=admin["headers"],
+        f"{API}/admin/users/{created.json()['id']}/password",
+        headers=admin["headers"],
         json={"new_password": secret + "-3"},
     )
     assert reset.status_code == 200
     events = client.get(API + "/admin/events?newest=1000", headers=admin["headers"])
     assert events.status_code == 200 and "password_changed" in events.text
     token = admin["headers"]["Authorization"].split()[1]
-    assert not any(text in events.text for text in (secret, token, session["token"], "example-password-123"))
+    assert not any(
+        text in events.text for text in (secret, token, session["token"], "example-password-123")
+    )
 
 
-@pytest.mark.parametrize("path", [
-    "/tls/ca", "/tls/ca-key", "/tls/ca-key.bin", "/tls/server-key.pem", "/tls/server-key-password.bin",
-    "/tls/ca/../ca-key.bin", "/tls/ca%2f..%2fca-key.bin", "/tls/",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/tls/ca",
+        "/tls/ca-key",
+        "/tls/ca-key.bin",
+        "/tls/server-key.pem",
+        "/tls/server-key-password.bin",
+        "/tls/ca/../ca-key.bin",
+        "/tls/ca%2f..%2fca-key.bin",
+        "/tls/",
+    ],
+)
 def test_no_key_is_served_from_the_certificate_route(client, alice, path):
     root = client.app.state.settings.root
     (root / "tls").mkdir(exist_ok=True)

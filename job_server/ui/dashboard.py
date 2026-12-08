@@ -1,6 +1,5 @@
-
 from ._qt_callbacks import connect_queued
-from .meters import DEFAULT_SPAN, SPANS, Gauge, Trend, percent
+from .meters import DEFAULT_SPAN, SERIES_COLORS, SPANS, Gauge, Trend, percent
 import json
 import logging
 import os
@@ -59,6 +58,7 @@ from .units import MB_PER_GB, GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
+from ..gpus import count as pc_gpus
 from ..settings import Settings, pc_description, pc_resources, pc_size_label
 
 
@@ -126,8 +126,10 @@ class Task(QRunnable):
             result = self.call()
         except BaseException as exc:  # noqa: BLE001 - the window must hear of every end
             LOG.warning(
-                "Task %s failed after %.1f s: %s", self.label,
-                time.monotonic() - self.started, failure_text(exc),
+                "Task %s failed after %.1f s: %s",
+                self.label,
+                time.monotonic() - self.started,
+                failure_text(exc),
                 exc_info=not isinstance(exc, (OSError, ClientError, ValueError)),
             )
             message = str(exc) or type(exc).__name__
@@ -181,8 +183,18 @@ TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "CANCELED", "LOST"}
 #: The job table's columns, left to right. Code finds a column by name, so
 #: adding one does not shift what another reads.
 JOB_COLUMNS = (
-    "No.", "Name", "Owner", "State", "Priority", "Reserved", "Disk", "Elapsed", "Note",
-    "Submitted", "Started", "Job ID",
+    "No.",
+    "Name",
+    "Owner",
+    "State",
+    "Priority",
+    "Reserved",
+    "Disk",
+    "Elapsed",
+    "Note",
+    "Submitted",
+    "Started",
+    "Job ID",
 )
 JOB_COLUMN = {name: index for index, name in enumerate(JOB_COLUMNS)}
 #: Item data role holding the value a column sorts by, when its text would sort wrongly.
@@ -235,7 +247,10 @@ def reserved_key(job):
     if not isinstance(cores, int) or isinstance(cores, bool):
         return None
     memory = resources.get("memory_mb")
-    return (cores, memory if isinstance(memory, (int, float)) and not isinstance(memory, bool) else 0)
+    return (
+        cores,
+        memory if isinstance(memory, (int, float)) and not isinstance(memory, bool) else 0,
+    )
 
 
 def number_key(value):
@@ -248,7 +263,10 @@ def reserved_text(job):
     cores = resources.get("cpus_per_task")
     if not isinstance(cores, int) or isinstance(cores, bool):
         return "—"
-    return f"{cores} core{'' if cores == 1 else 's'} · {gb(resources.get('memory_mb'))} GiB"
+    gpus = resources.get("gpus")
+    # Named only when the job asks for GPUs, so other rows read as before.
+    gpu = f" · {gpus} GPU{'' if gpus == 1 else 's'}" if isinstance(gpus, int) and gpus > 0 else ""
+    return f"{cores} core{'' if cores == 1 else 's'} · {gb(resources.get('memory_mb'))} GiB{gpu}"
 
 
 def elapsed_text(job, now):
@@ -271,6 +289,8 @@ def elapsed_text(job, now):
         return f"{hours} h {minutes:02d} min"
     days, hours = divmod(hours, 24)
     return f"{days} d {hours} h"
+
+
 JOB_PAGE = 100
 EVENT_LIMIT = 200
 #: The queue filter's choices and the job states each one shows.
@@ -311,7 +331,8 @@ class Dashboard(QDialog):
             self.settings = Settings(cpus=cpus, memory_mb=memory_mb)
         self.client = JobServerClient(
             f"http://127.0.0.1:{self.settings.port}",
-            self.settings.root / "identity" / "admin-device.key", timeout=3,
+            self.settings.root / "identity" / "admin-device.key",
+            timeout=3,
         )
         attach_gui_log(self.settings.root / "logs")
         LOG.info("Job Server window %s opened (pid %d)", PLUGIN_VERSION, os.getpid())
@@ -387,8 +408,13 @@ class Dashboard(QDialog):
         server.addSeparator()
         action(server, "Refresh", self.refresh)
         action(server, "Copy connection addresses", self.copy_connection_addresses)
-        action(server, "Copy Tailscale Serve command", lambda: QApplication.clipboard().setText(
-            f"tailscale serve --bg http://127.0.0.1:{self.settings.port}"))
+        action(
+            server,
+            "Copy Tailscale Serve command",
+            lambda: QApplication.clipboard().setText(
+                f"tailscale serve --bg http://127.0.0.1:{self.settings.port}"
+            ),
+        )
         view = self.menu_bar.addMenu("View")
         self.fullscreen_action = action(view, "Full screen", self.toggle_fullscreen)
         self.fullscreen_action.setCheckable(True)
@@ -399,9 +425,13 @@ class Dashboard(QDialog):
         account.addSeparator()
         action(account, "Create initial administrator...", self.bootstrap)
         self.add_user_action = action(account, "Add user or administrator...", self.add_user)
-        self.reset_password_action = action(account, "Reset selected user's password...", self.reset_password)
+        self.reset_password_action = action(
+            account, "Reset selected user's password...", self.reset_password
+        )
         self.toggle_user_action = action(account, "Disable selected user...", self.toggle_user)
-        self.toggle_role_action = action(account, "Make selected user an administrator...", self.toggle_role)
+        self.toggle_role_action = action(
+            account, "Make selected user an administrator...", self.toggle_role
+        )
         self.delete_user_action = action(account, "Delete selected user...", self.delete_user)
         self.copy_user_action = action(account, "Copy username", self.copy_username)
         account.addSeparator()
@@ -412,21 +442,31 @@ class Dashboard(QDialog):
         action(queue, "Resume queue", lambda: self.pause(False))
         queue.addSeparator()
         self.detail_action = action(queue, "Job details...", self.open_job_details)
-        self.folder_action = action(queue, f"Open job folder in {FILE_MANAGER}", self.open_job_folder)
+        self.folder_action = action(
+            queue, f"Open job folder in {FILE_MANAGER}", self.open_job_folder
+        )
         self.copy_job_action = action(queue, "Copy job ID", self.copy_job_id)
         queue.addSeparator()
         self.note_action = action(queue, "Edit note...", self.edit_note)
         self.priority_action = action(queue, "Set priority...", self.set_priority)
-        self.resources_action = action(queue, "Change reserved cores and memory...", self.change_resources)
+        self.resources_action = action(
+            queue, "Change reserved cores and memory...", self.change_resources
+        )
         self.hold_action = action(queue, "Hold (keep from starting)", lambda: self.hold(True))
         self.release_action = action(queue, "Release hold", lambda: self.hold(False))
-        self.force_action = action(queue, "Force run, ignoring budget...", lambda: self.force_run(True))
-        self.unforce_action = action(queue, "Cancel force-run request", lambda: self.force_run(False))
+        self.force_action = action(
+            queue, "Force run, ignoring budget...", lambda: self.force_run(True)
+        )
+        self.unforce_action = action(
+            queue, "Cancel force-run request", lambda: self.force_run(False)
+        )
         self.owner_action = action(queue, "Change owner...", self.change_owner)
         self.cancel_action = action(queue, "Cancel selected job...", self.cancel)
         self.lost_action = action(queue, "Mark stuck job as lost...", self.mark_lost)
         queue.addSeparator()
-        self.records_action = action(queue, "Write job records to job folders...", self.write_job_records)
+        self.records_action = action(
+            queue, "Write job records to job folders...", self.write_job_records
+        )
         help_menu = self.menu_bar.addMenu("Help")
         action(help_menu, "About Job Server...", self.show_about)
 
@@ -458,6 +498,7 @@ class Dashboard(QDialog):
     def open_logs(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
+
         directory = self.settings.root / "logs"
         directory.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
@@ -503,12 +544,24 @@ class Dashboard(QDialog):
         self.metric_values = {}
         self.metric_bars = {}
         self.metric_trends = {}
-        for index, (key, title) in enumerate((
-            ("running", "Running jobs"), ("cpu_usage", "CPU in use now (whole PC)"),
-            ("cpu", "CPU cores reserved / budget"), ("pending", "Waiting jobs"),
-            ("memory_usage", "Memory in use now (whole PC, usable)"), ("memory", "Memory reserved / budget"),
-        )):
+        self.metric_cards = {}
+        self.metrics_grid = metrics
+        self.gpu_detail = QLabel("")
+        self.gpu_detail.setStyleSheet("color: palette(placeholder-text);")
+        for index, (key, title) in enumerate(
+            (
+                ("running", "Running jobs"),
+                ("cpu_usage", "CPU in use now (whole PC)"),
+                ("cpu", "CPU cores reserved / budget"),
+                ("pending", "Waiting jobs"),
+                ("memory_usage", "Memory in use now (whole PC, usable)"),
+                ("memory", "Memory reserved / budget"),
+                ("gpu_usage", "GPU in use now (all GPUs, a line each)"),
+                ("gpu", "GPUs reserved / budget"),
+            )
+        ):
             card = QGroupBox(title)
+            self.metric_cards[key] = card
             card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             content = QHBoxLayout(card)
             # The plot runs up behind the figure: the number reads against its own history.
@@ -526,11 +579,17 @@ class Dashboard(QDialog):
             font.setBold(True)
             value.setFont(font)
             self.metric_values[key] = value
-            share = key in ("cpu", "memory", "cpu_usage", "memory_usage")
+            share = key in ("cpu", "memory", "cpu_usage", "memory_usage", "gpu_usage", "gpu")
             # Recent history under each figure, so a spike between glances still shows.
             trend = Trend("%" if share else "", 100 if share else None)
             column.addWidget(trend, 0, 0)
             column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            if key == "gpu_usage":
+                # The key to the lines, under the graph's time axis.
+                column.setVerticalSpacing(12)
+                column.addWidget(self.gpu_detail, 1, 0)
+                # Its height grows with the GPU count, so the card must too.
+                card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
             self.metric_trends[key] = trend
             if share:
                 gauge = Gauge()
@@ -540,7 +599,7 @@ class Dashboard(QDialog):
             else:
                 content.addStrut(Gauge().height())  # Count cards line up with dial cards.
             content.addLayout(column, 1)
-            metrics.addWidget(card, index // 3, index % 3)
+        self._place_metric_cards(False)
         layout.addLayout(metrics)
         under = QHBoxLayout()
         under.addStretch(1)
@@ -672,12 +731,16 @@ class Dashboard(QDialog):
         identity = QHBoxLayout()
         self.account_label = QLabel("Not signed in.")
         identity.addWidget(self.account_label, 1)
-        identity.addWidget(self._action_button(self.change_password_action, "Change my password..."))
+        identity.addWidget(
+            self._action_button(self.change_password_action, "Change my password...")
+        )
         layout.addLayout(identity)
         users_box = QGroupBox("Users — right-click a user for actions")
         users_layout = QVBoxLayout(users_box)
         self.users = QTableWidget(0, 5)
-        self.users.setHorizontalHeaderLabels(["Username", "Role", "Status", "Active devices", "Created (local)"])
+        self.users.setHorizontalHeaderLabels(
+            ["Username", "Role", "Status", "Active devices", "Created (local)"]
+        )
         self._table_layout(self.users, (230, 110, 90, 100, 200))
         users_layout.addWidget(self.users)
         user_buttons = QHBoxLayout()
@@ -696,8 +759,14 @@ class Dashboard(QDialog):
         devices_layout = QVBoxLayout(devices_box)
         self.devices = QTableWidget(0, 6)
         self.devices.setHorizontalHeaderLabels(
-            ["Device ID", "Username", "Status", "Last access (local)", "Last from",
-             "Registered (local)"]
+            [
+                "Device ID",
+                "Username",
+                "Status",
+                "Last access (local)",
+                "Last from",
+                "Registered (local)",
+            ]
         )
         self._table_layout(self.devices, (270, 130, 130, 200, 220, 200))
         devices_layout.addWidget(self.devices)
@@ -736,9 +805,11 @@ class Dashboard(QDialog):
     def _activity(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel(
-            f"The latest {EVENT_LIMIT} recorded actions, newest first. Passwords are never recorded."
-        ))
+        layout.addWidget(
+            QLabel(
+                f"The latest {EVENT_LIMIT} recorded actions, newest first. Passwords are never recorded."
+            )
+        )
         self.activity = QTableWidget(0, 4)
         self.activity.setHorizontalHeaderLabels(["Time (local)", "Action", "By", "Details"])
         self.activity.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -752,15 +823,32 @@ class Dashboard(QDialog):
         """What a right-click offers for the current row; None draws a separator."""
         if table is self.jobs:
             return [
-                self.detail_action, self.folder_action, self.copy_job_action, self.note_action, None,
-                self.priority_action, self.resources_action, self.hold_action, self.release_action,
-                self.force_action, self.unforce_action, self.owner_action, None,
-                self.cancel_action, self.lost_action,
+                self.detail_action,
+                self.folder_action,
+                self.copy_job_action,
+                self.note_action,
+                None,
+                self.priority_action,
+                self.resources_action,
+                self.hold_action,
+                self.release_action,
+                self.force_action,
+                self.unforce_action,
+                self.owner_action,
+                None,
+                self.cancel_action,
+                self.lost_action,
             ]
         if table is self.users:
             return [
-                self.add_user_action, None, self.reset_password_action, self.toggle_user_action,
-                self.toggle_role_action, None, self.copy_user_action, None,
+                self.add_user_action,
+                None,
+                self.reset_password_action,
+                self.toggle_user_action,
+                self.toggle_role_action,
+                None,
+                self.copy_user_action,
+                None,
                 self.delete_user_action,
             ]
         return [self.revoke_device_action, None, self.copy_device_action]
@@ -801,13 +889,13 @@ class Dashboard(QDialog):
         layout = QVBoxLayout(page)
         self.fields = {}
 
-        def number(key, maximum):
+        def number(key, maximum, minimum=1):
             if key.endswith("_mb"):
                 field = GBSpinBox(maximum)
                 field.set_mb(getattr(self.settings, key))
             else:
                 field = FocusSpinBox()
-                field.setRange(1, maximum)
+                field.setRange(minimum, maximum)
                 field.setValue(getattr(self.settings, key))
             self.fields[key] = field
             return field
@@ -855,9 +943,7 @@ class Dashboard(QDialog):
             "Only private IP addresses and .local names are accepted; HTTPS remains recommended."
         )
         form.addRow(self.allow_lan_http)
-        self.lan_addresses = LanAddressList(
-            self.settings.lan_addresses, self.settings.lan_hostname
-        )
+        self.lan_addresses = LanAddressList(self.settings.lan_addresses, self.settings.lan_hostname)
         form.addRow("Reachable from other PCs at", self.lan_addresses)
         self.connect_urls = QLabel()
         self.connect_urls.setWordWrap(True)
@@ -913,12 +999,19 @@ class Dashboard(QDialog):
             ("storage_quota_mb", "Storage per user/job", 2147483647),
         ):
             limits.addRow(label, number(key, maximum))
+        # 0 for a PC whose jobs use no GPU; jobs asking for one are then refused.
+        gpu_field = number("gpus", 64, minimum=0)
+        gpu_field.setToolTip(
+            "NVIDIA GPUs jobs may reserve. Each job is pinned to its own with CUDA_VISIBLE_DEVICES."
+        )
+        limits.addRow("GPU budget (NVIDIA)", gpu_field)
         cpus, memory_mb = pc_resources()
         self.match_pc_button = QPushButton(pc_size_label(gb(memory_mb)))
 
         def match_pc():
             self.fields["cpus"].setValue(cpus)
             self.fields["memory_mb"].set_mb(memory_mb)
+            self.fields["gpus"].setValue(pc_gpus())
 
         self.match_pc_button.clicked.connect(match_pc)
         limits.addRow("", self.match_pc_button)
@@ -988,7 +1081,8 @@ class Dashboard(QDialog):
         finished = QGroupBox("Finished jobs folder")
         finished_layout = QVBoxLayout(finished)
         row, self.finished_dir = folder_row(
-            self.settings.finished_dir, "Off: finished jobs stay in the working directory",
+            self.settings.finished_dir,
+            "Off: finished jobs stay in the working directory",
             "Select the finished jobs folder",
         )
         finished_layout.addLayout(row)
@@ -1022,7 +1116,8 @@ class Dashboard(QDialog):
         backup_form.addRow("Every (hours)", number("db_backup_hours", 8760))
         backup_form.addRow("Copies to keep", number("db_backup_keep", 1000))
         row, self.db_backup_dir = folder_row(
-            self.settings.db_backup_dir, f"Default: {self.settings.root / 'backups'}",
+            self.settings.db_backup_dir,
+            f"Default: {self.settings.root / 'backups'}",
             "Select the database backup folder",
         )
         backup_form.addRow("Folder", row)
@@ -1064,9 +1159,11 @@ class Dashboard(QDialog):
         runtime_note.setWordWrap(True)
         runtime_layout.addWidget(runtime_note)
         layout.addWidget(runtime_box)
-        layout.addWidget(QLabel(
-            "When the server is running, saving offers a restart so the changes apply at once."
-        ))
+        layout.addWidget(
+            QLabel(
+                "When the server is running, saving offers a restart so the changes apply at once."
+            )
+        )
         self.save_settings_button = QPushButton("Save configuration")
         self.save_settings_button.clicked.connect(self.save_settings_and_offer_restart)
         layout.addWidget(self.save_settings_button)
@@ -1077,11 +1174,22 @@ class Dashboard(QDialog):
         scroll.setWidget(page)
         self.tabs.addTab(scroll, "Settings")
 
-    def task(self, call, on_ok=None, *, interactive=True, success_message=None, on_error=None, on_start=None):
+    def task(
+        self,
+        call,
+        on_ok=None,
+        *,
+        interactive=True,
+        success_message=None,
+        on_error=None,
+        on_start=None,
+    ):
         if self.busy:
             if interactive:
                 self._pending_tasks.append((call, on_ok, success_message, on_error, on_start))
-                self.message.setText("Operation queued; waiting for the current operation to finish.")
+                self.message.setText(
+                    "Operation queued; waiting for the current operation to finish."
+                )
             return
         if not interactive and self._pending_tasks:
             return
@@ -1154,7 +1262,9 @@ class Dashboard(QDialog):
             threading.Thread(target=task.run, name="job-server-window-task", daemon=True).start()
         except RuntimeError as exc:
             LOG.error("Task %s could not start a thread: %s", task.label, failure_text(exc))
-            task.deliver["failed"](f"The window could not start a worker thread: {failure_text(exc)}")
+            task.deliver["failed"](
+                f"The window could not start a worker thread: {failure_text(exc)}"
+            )
 
     def _watch_current_task(self):
         """Collect a result whose signal was lost, and start a call the pool did not.
@@ -1174,7 +1284,9 @@ class Dashboard(QDialog):
             if now - task.ended >= DELIVERY_SECONDS:
                 LOG.warning(
                     "Task %s returned %.0f s ago but its result never reached the window; "
-                    "delivering it from the refresh timer", task.label, now - task.ended,
+                    "delivering it from the refresh timer",
+                    task.label,
+                    now - task.ended,
                 )
                 # The lost signal would also have deleted these.
                 for receiver in task.receivers:
@@ -1186,7 +1298,10 @@ class Dashboard(QDialog):
             LOG.error(
                 "Task %s was not started by the worker pool after %.0f s (%d active pool "
                 "thread(s), %d Python thread(s)); running it and later calls on separate threads",
-                task.label, now - task.queued, self.pool.activeThreadCount(), threading.active_count(),
+                task.label,
+                now - task.queued,
+                self.pool.activeThreadCount(),
+                threading.active_count(),
             )
             self.pool.tryTake(task)
             self._own_threads = True
@@ -1219,7 +1334,9 @@ class Dashboard(QDialog):
             where = "it never started on a worker thread"
         else:
             where = "Worker stack:\n" + thread_stack(task.thread_ident)
-        LOG.error("Task %s has not returned after %.0f s; abandoning it. %s", task.label, spent, where)
+        LOG.error(
+            "Task %s has not returned after %.0f s; abandoning it. %s", task.label, spent, where
+        )
         task.abandoned = True
         self._tasks.discard(task)
         self._current_task = None
@@ -1228,7 +1345,9 @@ class Dashboard(QDialog):
         if not self._own_threads:
             self.pool = QThreadPool(self)
             self.pool.setMaxThreadCount(1)
-        self.client = JobServerClient(self.client.url, self.client.key_path, timeout=self.client.timeout)
+        self.client = JobServerClient(
+            self.client.url, self.client.key_path, timeout=self.client.timeout
+        )
         self.message.setText(
             f"An earlier request did not return after {spent:.0f} s and was abandoned; "
             "details are in File > Open Logs > gui.log."
@@ -1238,7 +1357,9 @@ class Dashboard(QDialog):
     def _run_pending_task(self):
         if self._pending_tasks and not self.busy:
             call, on_ok, success_message, on_error, on_start = self._pending_tasks.popleft()
-            self.task(call, on_ok, success_message=success_message, on_error=on_error, on_start=on_start)
+            self.task(
+                call, on_ok, success_message=success_message, on_error=on_error, on_start=on_start
+            )
 
     def refresh(self):
         self._watch_current_task()
@@ -1278,7 +1399,9 @@ class Dashboard(QDialog):
                     "resources": self.client.request("GET", "/system/resources"),
                     "jobs": self.client.request(
                         "GET",
-                        "/admin/jobs" if not page else f"/admin/jobs?limit={JOB_PAGE}&offset={page * JOB_PAGE}",
+                        "/admin/jobs"
+                        if not page
+                        else f"/admin/jobs?limit={JOB_PAGE}&offset={page * JOB_PAGE}",
                     ),
                     "users": self.client.request("GET", "/admin/users"),
                     "devices": self.client.request("GET", "/admin/devices"),
@@ -1304,13 +1427,17 @@ class Dashboard(QDialog):
                 self._clear_dashboard()
                 if "error" in data:
                     self.set_status(
-                        "warning", "Server online — sign-in failed",
-                        data["error"] + " Use Account > Sign in / register device.", version,
+                        "warning",
+                        "Server online — sign-in failed",
+                        data["error"] + " Use Account > Sign in / register device.",
+                        version,
                     )
                 else:
                     self.set_status(
-                        "warning", "Server online — not signed in",
-                        "Use Account > Sign in / register device to view resources and jobs.", version,
+                        "warning",
+                        "Server online — not signed in",
+                        "Use Account > Sign in / register device to view resources and jobs.",
+                        version,
                     )
                 return
             self.me, self.own_device = data["me"], data["own_device"]
@@ -1318,14 +1445,17 @@ class Dashboard(QDialog):
             resource = data["resources"]
             if resource.get("paused"):
                 self.set_status(
-                    "warning", "Server online — queue paused",
+                    "warning",
+                    "Server online — queue paused",
                     "Waiting jobs do not start until Queue > Resume queue. Running jobs continue.",
                     version,
                 )
             else:
                 self.set_status(
-                    "online", "Server online — accepting jobs",
-                    "", version,
+                    "online",
+                    "Server online — accepting jobs",
+                    "",
+                    version,
                 )
             for key in ("running", "pending"):
                 self.metric_values[key].setText(str(resource.get(key, "—")))
@@ -1340,7 +1470,8 @@ class Dashboard(QDialog):
             cpu_now, memory_now = resource.get("cpu_percent"), resource.get("memory_percent")
             self.metric_values["cpu_usage"].setText("—" if cpu_now is None else f"{cpu_now:.0f}%")
             self.metric_values["memory_usage"].setText(
-                "—" if memory_now is None
+                "—"
+                if memory_now is None
                 else f"{gb(resource.get('memory_used_mb'))} / {gb(resource.get('memory_total_mb'))} GiB"
             )
             # 100% is every thread; past the dotted line the hyper-threads are in use.
@@ -1351,7 +1482,9 @@ class Dashboard(QDialog):
             self.metric_bars["cpu_usage"].setMark(cores_share)
             self._set_usage("cpu_usage", cpu_now, 100, limit=cores_share)
             self._set_usage("memory_usage", memory_now, 100)
+            self._show_gpus(resource)
             self._merge_history(data.get("history"))
+            self._equalize_metric_cards()
             usernames = {u["id"]: u["username"] for u in data["users"]}
             self.usernames = usernames
             self.job_records = {job["id"]: job for job in data["jobs"]}
@@ -1359,31 +1492,46 @@ class Dashboard(QDialog):
             self.fill(
                 self.jobs,
                 [
-                    (Sortable(str(j.get("number") or ""), number_key(j.get("number"))),
-                     j["spec"]["name"], usernames.get(j["owner_id"], "(deleted user)"),
-                     j["display_state"] + (" · force requested" if j.get("force_run") else "")
-                     + (" · needs recheck" if self._stuck(j) else ""),
-                     Sortable(str(j.get("priority", 0)), number_key(j.get("priority", 0))),
-                     Sortable(reserved_text(j), reserved_key(j)),
-                     Sortable(byte_size(j.get("disk_bytes")), number_key(j.get("disk_bytes"))),
-                     Sortable(elapsed_text(j, now), elapsed_seconds(j, now)),
-                     note_cell(j["spec"].get("note")),
-                     Sortable(self.timestamp(j.get("created_at")), j.get("created_at")),
-                     # A queued job has no start yet; "Never" would read as an error.
-                     Sortable(self.timestamp(started_key(j)) if started_key(j) is not None else "—",
-                              started_key(j)),
-                     j["id"])
+                    (
+                        Sortable(str(j.get("number") or ""), number_key(j.get("number"))),
+                        j["spec"]["name"],
+                        usernames.get(j["owner_id"], "(deleted user)"),
+                        j["display_state"]
+                        + (" · force requested" if j.get("force_run") else "")
+                        + (" · needs recheck" if self._stuck(j) else ""),
+                        Sortable(str(j.get("priority", 0)), number_key(j.get("priority", 0))),
+                        Sortable(reserved_text(j), reserved_key(j)),
+                        Sortable(byte_size(j.get("disk_bytes")), number_key(j.get("disk_bytes"))),
+                        Sortable(elapsed_text(j, now), elapsed_seconds(j, now)),
+                        note_cell(j["spec"].get("note")),
+                        Sortable(self.timestamp(j.get("created_at")), j.get("created_at")),
+                        # A queued job has no start yet; "Never" would read as an error.
+                        Sortable(
+                            self.timestamp(started_key(j)) if started_key(j) is not None else "—",
+                            started_key(j),
+                        ),
+                        j["id"],
+                    )
                     for j in data["jobs"]
-                ], identifiers=[j["id"] for j in data["jobs"]],
+                ],
+                identifiers=[j["id"] for j in data["jobs"]],
             )
             self._note_tooltips()
+            # "· 1 GPU" made the reservation too long for the column set for
+            # cores and memory alone. Only ever widened, so a width the user
+            # dragged is not undone at every refresh.
+            header = self.jobs.horizontalHeader()
+            needed = self.jobs.sizeHintForColumn(5) + 12
+            if header.sectionSize(5) < needed:
+                header.resizeSection(5, needed)
             self._color_states()
             self._apply_job_filter()
             self._update_job_actions()
             first = page * JOB_PAGE + 1
             count = len(data["jobs"])
             self.job_caption.setText(
-                f"Jobs {first}–{first + count - 1} — right-click for actions" if count
+                f"Jobs {first}–{first + count - 1} — right-click for actions"
+                if count
                 else "No jobs on this page."
             )
             self.newer_jobs.setEnabled(page > 0)
@@ -1397,10 +1545,13 @@ class Dashboard(QDialog):
             self.fill(
                 self.users,
                 [
-                    (u["username"] + (" (you)" if u["id"] == self.me["user_id"] else ""),
-                     "administrator" if u["role"] == "admin" else "user",
-                     "Enabled" if u["enabled"] else "Disabled", active.get(u["id"], 0),
-                     self.timestamp(u.get("created_at")))
+                    (
+                        u["username"] + (" (you)" if u["id"] == self.me["user_id"] else ""),
+                        "administrator" if u["role"] == "admin" else "user",
+                        "Enabled" if u["enabled"] else "Disabled",
+                        active.get(u["id"], 0),
+                        self.timestamp(u.get("created_at")),
+                    )
                     for u in data["users"]
                 ],
                 identifiers=[u["id"] for u in data["users"]],
@@ -1408,29 +1559,34 @@ class Dashboard(QDialog):
             self.fill(
                 self.devices,
                 [
-                    (d["id"], usernames.get(d["user_id"], d["user_id"]),
-                     ("Revoked" if d["revoked_at"] is not None else "Active")
-                     + (" · this window" if d["id"] == self.own_device else ""),
-                     self.timestamp(d["last_access"]), device_origin(d),
-                     self.timestamp(d.get("created_at")))
+                    (
+                        d["id"],
+                        usernames.get(d["user_id"], d["user_id"]),
+                        ("Revoked" if d["revoked_at"] is not None else "Active")
+                        + (" · this window" if d["id"] == self.own_device else ""),
+                        self.timestamp(d["last_access"]),
+                        device_origin(d),
+                        self.timestamp(d.get("created_at")),
+                    )
                     for d in data["devices"]
                 ],
             )
             self._dim_rows(self.users, lambda row: self.users.item(row, 2).text() == "Disabled")
-            self._dim_rows(self.devices, lambda row: self.devices.item(row, 2).text().startswith("Revoked"))
+            self._dim_rows(
+                self.devices, lambda row: self.devices.item(row, 2).text().startswith("Revoked")
+            )
             self._update_account_actions()
             self._refresh_activity()
 
         def unavailable(reason):
             self._refresh_failures += 1
             if self._refresh_failures == 1 or self._refresh_failures % 100 == 0:
-                LOG.warning(
-                    "Refresh failed (%d in a row): %s", self._refresh_failures, reason
-                )
+                LOG.warning("Refresh failed (%d in a row): %s", self._refresh_failures, reason)
             if self._pending_lifecycle:
                 return
             self.set_status(
-                "offline", "Server offline",
+                "offline",
+                "Server offline",
                 "Nothing answers on this port. Choose Server > Start, or see File > Open Logs.",
             )
             self._clear_dashboard()
@@ -1459,10 +1615,21 @@ class Dashboard(QDialog):
         self._update_job_actions()
         self._update_account_actions()
         if self.detail_dialog is not None:
-            self.detail_dialog.invalidate("Connection unavailable. Sign in and refresh to view this job.")
+            self.detail_dialog.invalidate(
+                "Connection unavailable. Sign in and refresh to view this job."
+            )
 
     # Where each figure sits in a history sample from the server.
-    HISTORY_COLUMNS = {"running": 1, "pending": 2, "cpu_usage": 3, "memory_usage": 4, "cpu": 5, "memory": 6}
+    HISTORY_COLUMNS = {
+        "running": 1,
+        "pending": 2,
+        "cpu_usage": 3,
+        "memory_usage": 4,
+        "cpu": 5,
+        "memory": 6,
+        "gpu_usage": 7,
+        "gpu": 8,
+    }
 
     def _merge_history(self, history):
         if not history:
@@ -1474,14 +1641,149 @@ class Dashboard(QDialog):
             self.history_rows.popleft()
         gap = 3 * history.get("interval", 10)
         for key, column in self.HISTORY_COLUMNS.items():
+            if key == "gpu_usage":
+                # A list per sample, one value per GPU: one line each.
+                lists = [
+                    row[column] if len(row) > column and isinstance(row[column], list) else None
+                    for row in self.history_rows
+                ]
+                count = max((len(values) for values in lists if values), default=0)
+                self.metric_trends[key].set_series(
+                    [
+                        [
+                            (row[0], values[index] if values and index < len(values) else None)
+                            for row, values in zip(self.history_rows, lists)
+                        ]
+                        for index in range(count)
+                    ],
+                    gap=gap,
+                )
+                continue
             self.metric_trends[key].set_samples(
-                [(row[0], row[column]) for row in self.history_rows], gap=gap
+                # A server from before the GPU fields sends shorter rows.
+                [(row[0], row[column] if len(row) > column else None) for row in self.history_rows],
+                gap=gap,
             )
 
     def _set_span(self, span):
         self.span = span
         for trend in self.metric_trends.values():
             trend.set_span(*span)
+
+    def _place_metric_cards(self, gpus):
+        """Lay the cards out in half-rows. With the GPU row, the queue cards take
+        one and a half rows each so the first column has no empty cell under it;
+        without it the grid is the two rows it always was."""
+        grid = self.metrics_grid
+        for card in self.metric_cards.values():
+            grid.removeWidget(card)
+        queue_span = 3 if gpus else 2
+        placements = {
+            "running": (0, 0, queue_span),
+            "pending": (queue_span, 0, queue_span),
+            "cpu_usage": (0, 1, 2),
+            "cpu": (0, 2, 2),
+            "memory_usage": (2, 1, 2),
+            "memory": (2, 2, 2),
+            "gpu_usage": (4, 1, 2),
+            "gpu": (4, 2, 2),
+        }
+        for key, (row, column, span) in placements.items():
+            card = self.metric_cards[key]
+            visible = gpus or not key.startswith("gpu")
+            card.setVisible(visible)
+            if key in ("running", "pending"):
+                vertical = QSizePolicy.Policy.Preferred if gpus else QSizePolicy.Policy.Fixed
+                card.setSizePolicy(QSizePolicy.Policy.Preferred, vertical)
+            if visible:
+                grid.addWidget(card, row, column, span, 1)
+        self._gpu_row_shown = gpus
+        self._equalize_metric_cards()
+
+    def _equalize_metric_cards(self):
+        """One height for every dial card, and exactly one and a half of it for
+        each queue card. Left to their own size hints, the GPU card grew with its
+        key while the budget beside it did not, and the queue cards took up the
+        difference unevenly, so no edge lined up."""
+        cards = self.metric_cards
+        shown = getattr(self, "_gpu_row_shown", False)
+        # In a queue card one and a half rows tall the graph takes the extra
+        # height, rather than leaving it empty above and below a short line.
+        for key in ("running", "pending"):
+            trend = self.metric_trends[key]
+            trend.setMaximumHeight(16777215 if shown else 80)
+            trend.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Expanding if shown else QSizePolicy.Policy.Fixed,
+            )
+        if not shown:
+            for card in cards.values():
+                card.setMinimumHeight(0)
+                card.setMaximumHeight(16777215)
+            return
+        spacing = self.metrics_grid.verticalSpacing()
+        dials = [
+            cards[key] for key in ("cpu_usage", "cpu", "memory_usage", "memory", "gpu_usage", "gpu")
+        ]
+
+        def invalidate(layout):
+            # The nested layouts too: each keeps its own cached hint, and one
+            # taken before the key's text was set left the key on the time axis.
+            for index in range(layout.count()):
+                child = layout.itemAt(index).layout()
+                if child is not None:
+                    invalidate(child)
+            layout.invalidate()
+
+        for card in dials:
+            invalidate(card.layout())
+        height = max(card.sizeHint().height() for card in dials)
+        for card in dials:
+            card.setFixedHeight(height)
+        # Two dial rows span two half-rows and a gap; a queue card spans three
+        # half-rows and two gaps: 1.5 * height + spacing / 2.
+        for key in ("running", "pending"):
+            cards[key].setFixedHeight(int(1.5 * height + spacing / 2))
+
+    def _show_gpus(self, resource):
+        """The GPU cards, on a server that reports any. Nothing at all without them."""
+        usage = resource.get("gpu_usage") if isinstance(resource.get("gpu_usage"), list) else []
+        total = resource.get("gpus") if isinstance(resource.get("gpus"), int) else 0
+        shown = bool(usage or total)
+        if shown != getattr(self, "_gpu_row_shown", False):
+            self._place_metric_cards(shown)
+        if not shown:
+            return
+        self.metric_cards["gpu_usage"].setVisible(bool(usage))
+        self.metric_cards["gpu"].setVisible(bool(total))
+        reserved = resource.get("reserved_gpus") or 0
+        self.metric_values["gpu"].setText(f"{reserved} / {total}")
+        self._set_usage("gpu", reserved, total or None)
+        # The dial and figure are all GPUs together; the graph has a line for each.
+        busy = [
+            g.get("utilization_percent")
+            for g in usage
+            if isinstance(g.get("utilization_percent"), (int, float))
+        ]
+        together = sum(busy) / len(busy) if busy else None
+        self.metric_values["gpu_usage"].setText("—" if together is None else f"{together:.0f}%")
+        self._set_usage("gpu_usage", together, 100)
+        lines = []
+        for position, g in enumerate(usage):
+            utilization = g.get("utilization_percent")
+            line = f"GPU {escape(str(g.get('index')))}&nbsp;&nbsp;" + (
+                "—" if utilization is None else f"{utilization}%"
+            )
+            if isinstance(g.get("memory_used_mb"), int) and isinstance(
+                g.get("memory_total_mb"), int
+            ):
+                line += f" · {gb(g['memory_used_mb'])} / {gb(g['memory_total_mb'])} GiB"
+            # The dot is the line's colour on the graph: this list is its key.
+            color = SERIES_COLORS[position % len(SERIES_COLORS)]
+            lines.append(f"<span style='color:{color}'>&#9679;</span> {line}")
+        self.gpu_detail.setText("<br>".join(lines))
+        # The key grows with the GPU count, and every card follows it.
+        self._equalize_metric_cards()
 
     def _set_usage(self, key, used, budget, limit=None):
         """Colour by the share of ``limit`` (100% unless given): green, amber from 70%,
@@ -1490,8 +1792,15 @@ class Dashboard(QDialog):
         share = percent(used, budget)
         value = 0 if share is None else round(share)
         of_limit = 100 * (share or 0) / (limit or 100)
-        color = (PAST_LIMIT if (share or 0) > past_limit(limit) else "#c62828" if of_limit >= 90
-                 else "#e08600" if of_limit >= 70 else "#2e7d32")
+        color = (
+            PAST_LIMIT
+            if (share or 0) > past_limit(limit)
+            else "#c62828"
+            if of_limit >= 90
+            else "#e08600"
+            if of_limit >= 70
+            else "#2e7d32"
+        )
         gauge = self.metric_bars[key]
         gauge.setValue(value)
         gauge.setKnown(share is not None)
@@ -1541,7 +1850,8 @@ class Dashboard(QDialog):
             state = state_cell.text().split(" ", 1)[0] if state_cell is not None else ""
             self.jobs.setRowHidden(
                 row,
-                (states is not None and state not in states) or not all(word in text for word in words),
+                (states is not None and state not in states)
+                or not all(word in text for word in words),
             )
 
     def _job_page(self, step):
@@ -1569,9 +1879,12 @@ class Dashboard(QDialog):
             self.fill(
                 self.activity,
                 [
-                    (self.timestamp(e["timestamp"]), e["event"].replace("_", " "),
-                     names.get(e["actor"], "(deleted user)") if e["actor"] else "local / system",
-                     describe(e))
+                    (
+                        self.timestamp(e["timestamp"]),
+                        e["event"].replace("_", " "),
+                        names.get(e["actor"], "(deleted user)") if e["actor"] else "local / system",
+                        describe(e),
+                    )
                     for e in events
                 ],
                 identifiers=[e["seq"] for e in events],
@@ -1579,7 +1892,8 @@ class Dashboard(QDialog):
 
         self.task(
             lambda: self.client.request("GET", f"/admin/events?newest={EVENT_LIMIT}"),
-            display, interactive=False,
+            display,
+            interactive=False,
         )
 
     @staticmethod
@@ -1644,7 +1958,10 @@ class Dashboard(QDialog):
             table.clearSelection()
             table.setCurrentCell(-1, -1)
             for row in range(table.rowCount()):
-                if selected is not None and table.item(row, 0).data(Qt.ItemDataRole.UserRole) == selected:
+                if (
+                    selected is not None
+                    and table.item(row, 0).data(Qt.ItemDataRole.UserRole) == selected
+                ):
                     table.setCurrentCell(row, min(current_column, table.columnCount() - 1))
                     break
         finally:
@@ -1692,12 +2009,15 @@ class Dashboard(QDialog):
 
     def save_settings(self):
         if self._pending_lifecycle:
-            self.message.setText("Wait for the server operation to finish before saving configuration.")
+            self.message.setText(
+                "Wait for the server operation to finish before saving configuration."
+            )
             return False
         try:
             preview = self._network_preview()
             urls = [
-                url for url in self.public_urls.toPlainText().split()
+                url
+                for url in self.public_urls.toPlainText().split()
                 if url.rstrip("/") not in self.settings.lan_urls
             ]
             candidate = replace(
@@ -1721,8 +2041,10 @@ class Dashboard(QDialog):
                 lan_bind_address=preview.lan_bind_address,
                 lan_extra_addresses=preview.lan_extra_addresses,
                 lan_hostname=preview.lan_hostname,
-                **{key: field.mb() if isinstance(field, GBSpinBox) else field.value()
-                   for key, field in self.fields.items()},
+                **{
+                    key: field.mb() if isinstance(field, GBSpinBox) else field.value()
+                    for key, field in self.fields.items()
+                },
             )
             candidate.validate()
             if not self._confirm_ca_replacement(candidate):
@@ -1809,7 +2131,8 @@ class Dashboard(QDialog):
             certificate = validate_ca(_read(ca_path(settings)))
             return (
                 certificate.public_bytes(serialization.Encoding.PEM),
-                certificate.fingerprint(hashes.SHA256()).hex().upper(), ca_path(settings),
+                certificate.fingerprint(hashes.SHA256()).hex().upper(),
+                ca_path(settings),
             )
 
         def display(info):
@@ -1818,8 +2141,10 @@ class Dashboard(QDialog):
             dialog.setWindowTitle("Local HTTPS CA certificate")
             dialog.resize(760, 270)
             layout = QFormLayout(dialog)
-            explanation = QLabel("Compare this SHA-256 fingerprint on the connecting PC before trusting the CA. "
-                                 "Only the public certificate is exported.")
+            explanation = QLabel(
+                "Compare this SHA-256 fingerprint on the connecting PC before trusting the CA. "
+                "Only the public certificate is exported."
+            )
             explanation.setWordWrap(True)
             layout.addRow(explanation)
             field = QLineEdit(fingerprint)
@@ -1834,7 +2159,9 @@ class Dashboard(QDialog):
             export = QPushButton("Export public CA certificate...")
 
             def save():
-                target, _ = QFileDialog.getSaveFileName(dialog, "Export public CA", "job-server-ca.pem", "CA certificate (*.pem)")
+                target, _ = QFileDialog.getSaveFileName(
+                    dialog, "Export public CA", "job-server-ca.pem", "CA certificate (*.pem)"
+                )
                 if target:
                     Path(target).write_bytes(pem)
 
@@ -1844,15 +2171,23 @@ class Dashboard(QDialog):
                 trust = QPushButton("Trust CA for this Windows user...")
 
                 def install():
-                    if QMessageBox.question(
-                        dialog, "Trust local CA",
-                        "Add this CA to the current Windows user's trusted roots? Applications using "
-                        "that store will trust certificates issued by this CA.\n\nSHA-256: " + fingerprint,
-                    ) != QMessageBox.StandardButton.Yes:
+                    if (
+                        QMessageBox.question(
+                            dialog,
+                            "Trust local CA",
+                            "Add this CA to the current Windows user's trusted roots? Applications using "
+                            "that store will trust certificates issued by this CA.\n\nSHA-256: "
+                            + fingerprint,
+                        )
+                        != QMessageBox.StandardButton.Yes
+                    ):
                         return
                     from ..trust import trust_windows_user_ca
-                    self.task(lambda: trust_windows_user_ca(pem, fingerprint),
-                              success_message="CA trusted for the current Windows user.")
+
+                    self.task(
+                        lambda: trust_windows_user_ca(pem, fingerprint),
+                        success_message="CA trusted for the current Windows user.",
+                    )
 
                 trust.clicked.connect(install)
                 layout.addRow(trust)
@@ -1874,21 +2209,32 @@ class Dashboard(QDialog):
         url = f"http://127.0.0.1:{settings.port}"
         if self.client.url != url:
             self.client = JobServerClient(
-                url, settings.root / "identity" / "admin-device.key", timeout=3,
+                url,
+                settings.root / "identity" / "admin-device.key",
+                timeout=3,
             )
         from ..lifecycle import start_daemon
 
         # Saved only for a new daemon: a running one keeps what it read at start.
         if not start_daemon(
-            settings, self.config, before_launch=lambda: settings.save(self.config), probe=self.client,
+            settings,
+            self.config,
+            before_launch=lambda: settings.save(self.config),
+            probe=self.client,
         ):
             return "Daemon is already running; reusing it."
-        self.client = JobServerClient(url, settings.root / "identity" / "admin-device.key", timeout=3)
+        self.client = JobServerClient(
+            url, settings.root / "identity" / "admin-device.key", timeout=3
+        )
         self._unapplied = False  # the new process read the file just saved
         return "Server is running. Active jobs are preserved."
 
     def _server_task(self, name, call, title, done):
-        action = {"start": self.start_action, "stop": self.stop_action, "restart": self.restart_action}[name]
+        action = {
+            "start": self.start_action,
+            "stop": self.stop_action,
+            "restart": self.restart_action,
+        }[name]
         if name in self._pending_lifecycle:
             self.message.setText(f"Server {name} is already pending.")
             return
@@ -1916,7 +2262,9 @@ class Dashboard(QDialog):
         self.task(call, finished, on_error=failed, on_start=starting)
 
     def _server_started(self, _):
-        self.set_status("online", "Server is running", "Ready for connections. Active jobs are preserved.")
+        self.set_status(
+            "online", "Server is running", "Ready for connections. Active jobs are preserved."
+        )
         self.refresh()
 
     def start_daemon(self):
@@ -1991,7 +2339,10 @@ class Dashboard(QDialog):
         if not self.require_admin_registration():
             return
         self._server_task(
-            "stop", lambda: stop_and_wait(self.client, self.settings.root), "Stopping server…", stopped,
+            "stop",
+            lambda: stop_and_wait(self.client, self.settings.root),
+            "Stopping server…",
+            stopped,
         )
 
     def open_web_ui(self):
@@ -2007,6 +2358,7 @@ class Dashboard(QDialog):
         if fallback is False:
             return
         if fallback is not None:
+
             def work():
                 fallback()
                 return self._start_daemon()
@@ -2060,6 +2412,7 @@ class Dashboard(QDialog):
             self.refresh()
 
         if self.client.key_path.exists():
+
             def authenticate():
                 try:
                     self.client.authenticate()
@@ -2096,11 +2449,15 @@ class Dashboard(QDialog):
 
     def _register_again(self, signed_in):
         """A revoked key cannot sign in again, so replace it only after a new one is accepted."""
-        if QMessageBox.question(
-            self, "Register this window again",
-            "This window's device was revoked or its account was disabled. Register a new device "
-            "with your username and password?",
-        ) != QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Register this window again",
+                "This window's device was revoked or its account was disabled. Register a new device "
+                "with your username and password?",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
             return
         credentials = self.credentials("Register administrator device")
         if not credentials:
@@ -2124,7 +2481,8 @@ class Dashboard(QDialog):
         if self.client.key_path and self.client.key_path.is_file():
             return True
         QMessageBox.warning(
-            self, "Job Server — Administrator sign-in required",
+            self,
+            "Job Server — Administrator sign-in required",
             "Use Account → Sign in / register device in this administration window before this operation.\n\n"
             "If no administrator exists yet, use Account → Create initial administrator "
             "on the server PC. This works while the daemon is running.\n\n"
@@ -2140,9 +2498,12 @@ class Dashboard(QDialog):
             return False
         connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=2)
         try:
-            return connection.execute(
-                "SELECT 1 FROM users WHERE role='admin' AND enabled=1 LIMIT 1"
-            ).fetchone() is not None
+            return (
+                connection.execute(
+                    "SELECT 1 FROM users WHERE role='admin' AND enabled=1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
         finally:
             connection.close()
 
@@ -2202,7 +2563,8 @@ class Dashboard(QDialog):
             self.refresh()
 
         self.task(
-            lambda: self.create_and_sign_in(credentials), created,
+            lambda: self.create_and_sign_in(credentials),
+            created,
             success_message="Administrator created. The server is running and this window is signed in.",
         )
 
@@ -2216,7 +2578,9 @@ class Dashboard(QDialog):
             username, password, role = created
             self.task(
                 lambda: self.client.request(
-                    "POST", "/admin/users", {"username": username, "password": password, "role": role}
+                    "POST",
+                    "/admin/users",
+                    {"username": username, "password": password, "role": role},
                 ),
                 lambda _: self.refresh(),
                 success_message="Administrator created." if role == "admin" else "User created.",
@@ -2228,7 +2592,8 @@ class Dashboard(QDialog):
         from .account import ask_password
 
         answer = ask_password(
-            self, "Change my password",
+            self,
+            "Change my password",
             "Other sign-ins for this account end. This window stays signed in.",
             ask_current=True,
             revoke_label="Also revoke my other registered devices",
@@ -2244,10 +2609,12 @@ class Dashboard(QDialog):
 
         self.task(
             lambda: self.client.request(
-                "POST", "/me/password",
+                "POST",
+                "/me/password",
                 {"current_password": current, "new_password": new, "revoke_devices": revoke},
             ),
-            changed, success_message="Your password was changed.",
+            changed,
+            success_message="Your password was changed.",
         )
 
     def _user_name(self, identifier):
@@ -2260,7 +2627,8 @@ class Dashboard(QDialog):
         from .account import ask_password
 
         answer = ask_password(
-            self, "Reset password",
+            self,
+            "Reset password",
             f"Set a new password for {self._user_name(user)} and end their current sign-ins. "
             "Give it to them over a private channel; they can change it afterwards.",
             revoke_label="Also revoke their registered devices (recommended if the account may be compromised)",
@@ -2270,10 +2638,12 @@ class Dashboard(QDialog):
         _, new, revoke = answer
         self.task(
             lambda: self.client.request(
-                "POST", f"/admin/users/{user}/password",
+                "POST",
+                f"/admin/users/{user}/password",
                 {"new_password": new, "revoke_devices": revoke},
             ),
-            lambda _: self.refresh(), success_message="Password reset.",
+            lambda _: self.refresh(),
+            success_message="Password reset.",
         )
 
     def toggle_user(self):
@@ -2287,14 +2657,19 @@ class Dashboard(QDialog):
         user = self.selected(self.users)
         if not user or not self.require_admin_registration():
             return
-        if QMessageBox.question(
-            self, "Enable user",
-            f"Enable {self._user_name(user)}? Their password and any devices they did not lose "
-            "access to start working again.",
-        ) == QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Enable user",
+                f"Enable {self._user_name(user)}? Their password and any devices they did not lose "
+                "access to start working again.",
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
             self.task(
                 lambda: self.client.request("POST", f"/admin/users/{user}/enable"),
-                lambda _: self.refresh(), success_message="User enabled.",
+                lambda _: self.refresh(),
+                success_message="User enabled.",
             )
 
     def toggle_role(self):
@@ -2306,11 +2681,14 @@ class Dashboard(QDialog):
         text = (
             f"Make {self._user_name(user)} an administrator? Administrators can manage every "
             "user and job on this server, including other administrators."
-            if role == "admin" else
-            f"Make {self._user_name(user)} a regular user? They lose administration at once and "
+            if role == "admin"
+            else f"Make {self._user_name(user)} a regular user? They lose administration at once and "
             "see only their own jobs."
         )
-        if QMessageBox.question(self, "Change account type", text) == QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(self, "Change account type", text)
+            == QMessageBox.StandardButton.Yes
+        ):
             self.task(
                 lambda: self.client.request("POST", f"/admin/users/{user}/role", {"role": role}),
                 lambda _: self.refresh(),
@@ -2323,7 +2701,8 @@ class Dashboard(QDialog):
             return
         name = self._user_name(user)
         typed, accepted = QInputDialog.getText(
-            self, "Delete user",
+            self,
+            "Delete user",
             f"Delete {name} permanently? Their sign-in and devices are removed and this cannot be "
             "undone. Their finished jobs and files stay on the server under a deleted owner; "
             "administrators can still open them.\n\n"
@@ -2337,7 +2716,8 @@ class Dashboard(QDialog):
             return
         self.task(
             lambda: self.client.request("DELETE", f"/admin/users/{user}"),
-            lambda _: self.refresh(), success_message="User deleted.",
+            lambda _: self.refresh(),
+            success_message="User deleted.",
         )
 
     def copy_username(self):
@@ -2376,9 +2756,13 @@ class Dashboard(QDialog):
             if record and record["role"] == "admin"
             else "Make selected user an administrator..."
         )
-        tip = "Your own account: use Change my password, or ask another administrator." if own else ""
+        tip = (
+            "Your own account: use Change my password, or ask another administrator." if own else ""
+        )
         for item in (
-            self.reset_password_action, self.toggle_user_action, self.toggle_role_action,
+            self.reset_password_action,
+            self.toggle_user_action,
+            self.toggle_role_action,
             self.delete_user_action,
         ):
             item.setToolTip(tip)
@@ -2436,18 +2820,24 @@ class Dashboard(QDialog):
 
     @staticmethod
     def _stuck(job):
-        return job.get("state") == "RUNNING" and str(job.get("reason", "")).startswith("NEEDS_RECHECK")
+        return job.get("state") == "RUNNING" and str(job.get("reason", "")).startswith(
+            "NEEDS_RECHECK"
+        )
 
     def move_finished_jobs(self):
         if not self.require_admin_registration():
             return
-        if QMessageBox.question(
-            self, "Move finished jobs",
-            "Move every job that has already ended into the finished jobs folder, as "
-            "<user>/<job name>? Running and waiting jobs are not touched, and clients can "
-            "still download the moved results.\n\nThe running server's folder is used: save "
-            "and restart first if you have just changed it.",
-        ) != QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Move finished jobs",
+                "Move every job that has already ended into the finished jobs folder, as "
+                "<user>/<job name>? Running and waiting jobs are not touched, and clients can "
+                "still download the moved results.\n\nThe running server's folder is used: save "
+                "and restart first if you have just changed it.",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
             return
 
         def done(result):
@@ -2461,15 +2851,19 @@ class Dashboard(QDialog):
     def write_job_records(self):
         if not self.require_admin_registration():
             return
-        if QMessageBox.question(
-            self, "Write job records",
-            "Write each job's record from the server database into its job folder, as "
-            ".moleditpy_server_job.json: owner, note and note history, times, outcome, "
-            "the account and machine it ran under, and its activity.\n\nRecords are "
-            "kept up to date as jobs change; this writes them again for every job, "
-            "including jobs from before records existed. Existing records are extended, "
-            "not replaced. It runs in the background a batch at a time.",
-        ) != QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Write job records",
+                "Write each job's record from the server database into its job folder, as "
+                ".moleditpy_server_job.json: owner, note and note history, times, outcome, "
+                "the account and machine it ran under, and its activity.\n\nRecords are "
+                "kept up to date as jobs change; this writes them again for every job, "
+                "including jobs from before records existed. Existing records are extended, "
+                "not replaced. It runs in the background a batch at a time.",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
             return
 
         def done(result):
@@ -2483,22 +2877,32 @@ class Dashboard(QDialog):
         identifier = self.selected(self.jobs)
         if not identifier or not self.require_admin_registration():
             return
-        if QMessageBox.question(
-            self, "Mark job as lost",
-            "The server can no longer follow this job, for example after a restart of this PC. "
-            "Marking it lost releases its CPU and memory reservation.\n\n"
-            f"{self.job_records.get(identifier, {}).get('reason', '')}\n\n"
-            "If its calculation might still be running, check first. Mark it lost?",
-        ) == QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Mark job as lost",
+                "The server can no longer follow this job, for example after a restart of this PC. "
+                "Marking it lost releases its CPU and memory reservation.\n\n"
+                f"{self.job_records.get(identifier, {}).get('reason', '')}\n\n"
+                "If its calculation might still be running, check first. Mark it lost?",
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
             self.task(
                 lambda: self.client.request("POST", f"/admin/jobs/{identifier}/mark-lost"),
-                lambda _: self.refresh(), success_message="Job marked as lost.",
+                lambda _: self.refresh(),
+                success_message="Job marked as lost.",
             )
 
     def _update_job_actions(self):
         identifier = self.selected(self.jobs)
         record = self.job_records.get(identifier, {})
-        pending = record.get("state", record.get("display_state")) in {"PENDING", "QUEUED", "BLOCKED", "HELD"}
+        pending = record.get("state", record.get("display_state")) in {
+            "PENDING",
+            "QUEUED",
+            "BLOCKED",
+            "HELD",
+        }
         held = bool(record.get("held", False))
         self.lost_action.setEnabled(self._stuck(record))
         self.detail_action.setEnabled(identifier is not None)
@@ -2519,7 +2923,8 @@ class Dashboard(QDialog):
         self.force_action.setEnabled(pending and not record.get("force_run", False))
         self.unforce_action.setEnabled(pending and record.get("force_run", False))
         self.owner_action.setEnabled(
-            identifier is not None and record.get("state", record.get("display_state")) != "UPLOADING"
+            identifier is not None
+            and record.get("state", record.get("display_state")) != "UPLOADING"
         )
 
     def open_job_details(self):
@@ -2539,12 +2944,18 @@ class Dashboard(QDialog):
         if identifier is None or not self.require_admin_registration():
             return
         value, accepted = QInputDialog.getInt(
-            self, "Set job priority", "Higher numbers run first; equal priorities keep submission order.",
-            self.job_records.get(identifier, {}).get("priority", 0), -1000, 1000,
+            self,
+            "Set job priority",
+            "Higher numbers run first; equal priorities keep submission order.",
+            self.job_records.get(identifier, {}).get("priority", 0),
+            -1000,
+            1000,
         )
         if accepted:
             self.task(
-                lambda: self.client.request("POST", f"/admin/jobs/{identifier}/priority", {"priority": value}),
+                lambda: self.client.request(
+                    "POST", f"/admin/jobs/{identifier}/priority", {"priority": value}
+                ),
                 lambda _: self.refresh(),
                 success_message="Job priority updated.",
             )
@@ -2558,12 +2969,17 @@ class Dashboard(QDialog):
         dialog.setWindowTitle("Change reserved cores and memory")
         form = QFormLayout(dialog)
         running = self.job_records.get(identifier, {}).get("state") == "RUNNING"
-        form.addRow(QLabel(
-            ("What this running job takes from the server's budget. The change counts at once; "
-             "the running process itself is not touched. " if running else
-             "What this waiting job takes from the server's budget while it runs. ")
-            + "0 and 0 suit a job that only waits for something else."
-        ))
+        form.addRow(
+            QLabel(
+                (
+                    "What this running job takes from the server's budget. The change counts at once; "
+                    "the running process itself is not touched. "
+                    if running
+                    else "What this waiting job takes from the server's budget while it runs. "
+                )
+                + "0 and 0 suit a job that only waits for something else."
+            )
+        )
         cores = FocusSpinBox()
         cores.setRange(0, max(self.settings.cpus, 1))
         cores.setValue(min(int(current.get("cpus_per_task", 1)), cores.maximum()))
@@ -2572,13 +2988,25 @@ class Dashboard(QDialog):
         memory.set_mb(current.get("memory_mb", 512))
         form.addRow("CPU cores", cores)
         form.addRow("Memory", memory)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        gpus = None
+        if self.settings.gpus or current.get("gpus"):
+            gpus = FocusSpinBox()
+            gpus.setRange(0, max(self.settings.gpus, int(current.get("gpus", 0))))
+            gpus.setValue(int(current.get("gpus", 0)))
+            # Its devices are fixed in the environment it started with.
+            gpus.setEnabled(not running)
+            form.addRow("GPUs", gpus)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         form.addRow(buttons)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         body = {"cpus_per_task": cores.value(), "memory_mb": round(memory.value() * MB_PER_GB)}
+        if gpus is not None and not running:
+            body["gpus"] = gpus.value()
         self.task(
             lambda: self.client.request("POST", f"/admin/jobs/{identifier}/resources", body),
             lambda _: self.refresh(),
@@ -2591,7 +3019,10 @@ class Dashboard(QDialog):
             return
         current = (self.job_records.get(identifier, {}).get("spec") or {}).get("note") or ""
         text, accepted = QInputDialog.getMultiLineText(
-            self, "Edit note", "Free text kept with this job and shown in the shared queue:", current
+            self,
+            "Edit note",
+            "Free text kept with this job and shown in the shared queue:",
+            current,
         )
         if not accepted or text == current:
             return
@@ -2611,29 +3042,39 @@ class Dashboard(QDialog):
         self.task(
             lambda: self.client.request("POST", f"/jobs/{identifier}/hold", {"held": value}),
             lambda _: self.refresh(),
-            success_message="Job held; it will not start until released." if value else "Hold released.",
+            success_message="Job held; it will not start until released."
+            if value
+            else "Hold released.",
         )
 
     def force_run(self, value=True):
         identifier = self.selected(self.jobs)
         if identifier is None or not self.require_admin_registration():
             return
-        if value and QMessageBox.question(
-            self, "Force run selected job",
-            "Start this waiting job ahead of queue order, even while paused, and override CPU, "
-            "memory and active-job limits? Existing jobs keep running. Dependencies still apply. "
-            "Overcommitting memory can cause jobs to fail.",
-        ) != QMessageBox.StandardButton.Yes:
+        if (
+            value
+            and QMessageBox.question(
+                self,
+                "Force run selected job",
+                "Start this waiting job ahead of queue order, even while paused, and override CPU, "
+                "memory and active-job limits? Existing jobs keep running. Dependencies still apply. "
+                "Overcommitting memory can cause jobs to fail.",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
             return
         # The one thing a force run does not override: say so when it applies, so a
         # job that stays waiting does not look like a request that was lost.
         earlier = (self.job_records.get(identifier, {}).get("spec") or {}).get("after_job")
         requested = (
             f"Force run requested. This job waits for job {earlier} to finish and starts after that."
-            if earlier else "Force run requested. The job starts within a few seconds."
+            if earlier
+            else "Force run requested. The job starts within a few seconds."
         )
         self.task(
-            lambda: self.client.request("POST", f"/admin/jobs/{identifier}/force-run", {"force_run": value}),
+            lambda: self.client.request(
+                "POST", f"/admin/jobs/{identifier}/force-run", {"force_run": value}
+            ),
             lambda _: self.refresh(),
             success_message=requested if value else "Force-run request cancelled.",
         )
@@ -2653,16 +3094,21 @@ class Dashboard(QDialog):
             return
         names = [u["username"] for u in users]
         name, accepted = QInputDialog.getItem(
-            self, "Change owner",
+            self,
+            "Change owner",
             f"Give this job, now owned by {self.usernames.get(current, '(deleted user)')}, to:\n"
             "It moves to their job list and counts against their running limit.",
-            names, 0, False,
+            names,
+            0,
+            False,
         )
         if not accepted:
             return
         user_id = users[names.index(name)]["id"]
         self.task(
-            lambda: self.client.request("POST", f"/admin/jobs/{identifier}/owner", {"user_id": user_id}),
+            lambda: self.client.request(
+                "POST", f"/admin/jobs/{identifier}/owner", {"user_id": user_id}
+            ),
             lambda _: self.refresh(),
             success_message=f"Job given to {name}.",
         )
@@ -2686,7 +3132,8 @@ class Dashboard(QDialog):
         if (
             user
             and QMessageBox.question(
-                self, "Disable user",
+                self,
+                "Disable user",
                 f"Disable {self._user_name(user)}? Their sign-ins and devices stop working at once. "
                 "Their queued and running jobs are not cancelled. You can enable the account later.",
             )
@@ -2703,9 +3150,11 @@ class Dashboard(QDialog):
         if (
             device
             and QMessageBox.question(
-                self, "Revoke device",
+                self,
+                "Revoke device",
                 "This is this window's own device. It stays signed out until you register again "
-                "with your password. Revoke it?" if device == self.own_device
+                "with your password. Revoke it?"
+                if device == self.own_device
                 else "Revoke this device key and its active tokens? This cannot be undone; "
                 "the device has to register again.",
             )

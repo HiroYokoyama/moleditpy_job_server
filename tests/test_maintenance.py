@@ -19,8 +19,11 @@ def make_client(tmp_path, **extra):
     # The move tests check paths by job name alone; the time prefix has its own tests.
     extra.setdefault("finished_date_prefix", False)
     settings = Settings(
-        data_dir=str(tmp_path / "data"), cpus=2, memory_mb=1024,
-        finished_dir=str(tmp_path / "finished"), **extra,
+        data_dir=str(tmp_path / "data"),
+        cpus=2,
+        memory_mb=1024,
+        finished_dir=str(tmp_path / "finished"),
+        **extra,
     )
     return TestClient(create_app(settings, dispatch=False))
 
@@ -55,9 +58,7 @@ def test_finished_job_moves_to_user_and_job_name_and_stays_downloadable(tmp_path
         assert job["archive_path"] == str(target) and job["relocate"] == 0
         public = client.get(f"/api/v1/jobs/{job_id}", headers=alice["headers"]).json()
         assert "archive_path" not in public and "relocate" not in public
-        download = client.get(
-            f"/api/v1/jobs/{job_id}/files/result.txt", headers=alice["headers"]
-        )
+        download = client.get(f"/api/v1/jobs/{job_id}/files/result.txt", headers=alice["headers"])
         assert download.status_code == 200 and b"example" in download.content
         listing = client.get(f"/api/v1/browse?path={job_id}", headers=alice["headers"])
         assert "result.txt" in [entry["name"] for entry in listing.json()["entries"]]
@@ -103,9 +104,13 @@ def test_same_minute_same_name_still_gets_a_number(tmp_path):
         alice = enroll(client)
         first, second = (run_job(client, alice, name="twin") for _ in range(2))
         with client.app.state.db.transaction() as c:
-            c.execute("UPDATE jobs SET created_at=? WHERE id IN (?,?)", (time.time(), first, second))
+            c.execute(
+                "UPDATE jobs SET created_at=? WHERE id IN (?,?)", (time.time(), first, second)
+            )
         maintenance(client).relocate_finished()
-        names = sorted(path.name for path in (client.app.state.settings.finished_root / "alice").iterdir())
+        names = sorted(
+            path.name for path in (client.app.state.settings.finished_root / "alice").iterdir()
+        )
         assert len(names) == 2 and names[1] == names[0] + "_2"
 
 
@@ -236,9 +241,7 @@ def test_a_held_file_is_retried_later_not_copied(tmp_path):
         alice = enroll(client)
         job_id = run_job(client, alice, name="busy")
         upkeep = maintenance(client)
-        with mock.patch(
-            "job_server.maintenance.os.rename", side_effect=PermissionError("in use")
-        ):
+        with mock.patch("job_server.maintenance.os.rename", side_effect=PermissionError("in use")):
             upkeep.relocate_finished()
         job = client.app.state.db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
         assert job["relocate"] == 1 and job["archive_path"] == ""
@@ -268,9 +271,9 @@ def test_move_existing_queues_only_ended_unmoved_jobs(tmp_path):
         maintenance(client).relocate_finished()
         root = client.app.state.settings.finished_root / "alice"
         assert (root / "before").is_dir() and not (root / "waiting").exists()
-        assert client.app.state.db.one(
-            "SELECT relocate FROM jobs WHERE id=?", (old,)
-        )["relocate"] == 0
+        assert (
+            client.app.state.db.one("SELECT relocate FROM jobs WHERE id=?", (old,))["relocate"] == 0
+        )
         again_moved = client.post("/api/v1/admin/jobs/move-finished", headers=headers)
         assert again_moved.json()["queued"] == 0
 
@@ -329,7 +332,8 @@ def test_backup_folder_validation(tmp_path):
         Settings(data_dir=str(data), db_backup_dir=str(data / "jobs")).validate()
     with pytest.raises(ValueError, match="backup folder"):
         Settings(
-            data_dir=str(data), finished_dir=str(tmp_path / "f"),
+            data_dir=str(data),
+            finished_dir=str(tmp_path / "f"),
             db_backup_dir=str(tmp_path / "f" / "b"),
         ).validate()
     with pytest.raises(ValueError, match="db_backup_hours"):
@@ -359,7 +363,8 @@ def test_backup_is_a_readable_copy_of_the_database(client, alice):
 
 def test_backup_runs_again_after_the_interval_and_prunes_old_copies(tmp_path):
     settings = Settings(
-        data_dir=str(tmp_path / "data"), db_backup_keep=3,
+        data_dir=str(tmp_path / "data"),
+        db_backup_keep=3,
         db_backup_dir=str(tmp_path / "elsewhere"),
     ).validate()
     with TestClient(create_app(settings, dispatch=False)) as client:
@@ -430,7 +435,9 @@ def test_events_older_than_three_months_move_to_monthly_files(tmp_path):
         add_events(db, july + august + recent)
 
         assert upkeep.archive_events(now) == 4
-        assert [row["timestamp"] for row in db.rows("SELECT timestamp FROM events ORDER BY seq")] == recent
+        assert [
+            row["timestamp"] for row in db.rows("SELECT timestamp FROM events ORDER BY seq")
+        ] == recent
         names = [path.name for path in upkeep.event_archives()]
         assert names == ["events-2026-07.db", "events-2026-08.db"]
         root = settings.event_archive_root

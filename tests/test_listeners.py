@@ -9,10 +9,22 @@ from job_server.listeners import available_lan_addresses, listener_sockets
 from job_server.settings import Settings
 
 
-@pytest.mark.parametrize("address", [
-    "0.0.0.0", "::", "127.0.0.1", "::1", "8.8.8.8", "169.254.1.2",
-    "100.64.0.1", "host.local", "192.168.1.2:8766", "fd12::1%eth0", None,
-])
+@pytest.mark.parametrize(
+    "address",
+    [
+        "0.0.0.0",
+        "::",
+        "127.0.0.1",
+        "::1",
+        "8.8.8.8",
+        "169.254.1.2",
+        "100.64.0.1",
+        "host.local",
+        "192.168.1.2:8766",
+        "fd12::1%eth0",
+        None,
+    ],
+)
 def test_lan_listener_rejects_wildcard_public_special_and_dns_addresses(address):
     with pytest.raises(ValueError):
         Settings(allow_lan_http=True, lan_bind_address=address).validate()
@@ -80,8 +92,11 @@ def test_real_daemon_accepts_lan_and_localhost_with_the_same_authentication(tmp_
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     settings = Settings(
-        data_dir=str(tmp_path), port=port, allow_privileged=True,
-        allow_lan_http=True, lan_bind_address=addresses[0],
+        data_dir=str(tmp_path),
+        port=port,
+        allow_privileged=True,
+        allow_lan_http=True,
+        lan_bind_address=addresses[0],
     ).validate()
     servers, failures = [], []
     real_app, real_server = server_app.create_app, server_app.uvicorn.Server
@@ -129,9 +144,12 @@ def test_real_daemon_accepts_lan_and_localhost_with_the_same_authentication(tmp_
             headers = {"Authorization": "Bearer " + login.json()["token"]}
             for base in (local, settings.lan_url):
                 assert client.get(base + "/api/v1/me", headers=headers).status_code == 200
-            assert client.get(
-                settings.lan_url + "/api/v1/health", headers={"Origin": "http://unlisted.local"}
-            ).status_code == 403
+            assert (
+                client.get(
+                    settings.lan_url + "/api/v1/health", headers={"Origin": "http://unlisted.local"}
+                ).status_code
+                == 403
+            )
             from job_server.daemon_ownership import verify_local_daemon
 
             verify_local_daemon(settings.root, port)

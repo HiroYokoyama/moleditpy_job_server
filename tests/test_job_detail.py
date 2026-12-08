@@ -30,10 +30,19 @@ def details(tmp_path, monkeypatch):
 
 def record(identifier):
     return {
-        "id": identifier, "state": "PENDING", "display_state": "PENDING", "priority": 5,
-        "force_run": True, "exit_code": None,
-        "spec": {"name": "<b>" + identifier + "</b>", "command": "echo synthetic", "after_job": "previous",
-                 "chain_any": False, "resources": {"cpus_per_task": 2, "memory_mb": 1024, "walltime_seconds": 3600}},
+        "id": identifier,
+        "state": "PENDING",
+        "display_state": "PENDING",
+        "priority": 5,
+        "force_run": True,
+        "exit_code": None,
+        "spec": {
+            "name": "<b>" + identifier + "</b>",
+            "command": "echo synthetic",
+            "after_job": "previous",
+            "chain_any": False,
+            "resources": {"cpus_per_task": 2, "memory_mb": 1024, "walltime_seconds": 3600},
+        },
     }
 
 
@@ -49,6 +58,7 @@ def responses(calls):
         if path.endswith("/files"):
             return [{"path": "<a>result.txt</a>", "size": 4, "sha256": "ab" * 32}]
         return record(path.rsplit("/", 1)[-1])
+
     return request
 
 
@@ -139,7 +149,9 @@ def test_job_detail_authentication_error_clears_previous_contents(details, monke
     assert dialog.refresh_button.isEnabled()
 
 
-def test_refreshing_the_shown_job_keeps_it_on_screen_and_follows_until_it_ends(details, monkeypatch):
+def test_refreshing_the_shown_job_keeps_it_on_screen_and_follows_until_it_ends(
+    details, monkeypatch
+):
     dashboard, dialog, queued, app = details
     state = {"value": "RUNNING"}
 

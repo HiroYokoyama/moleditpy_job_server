@@ -13,10 +13,19 @@ def init(tmp_path, monkeypatch, capsys):
     config = tmp_path / "settings.json"
 
     def run(*options):
-        monkeypatch.setattr(sys, "argv", [
-            "job-server", "init", "--config", str(config),
-            "--data-dir", str(tmp_path / "data"), *options,
-        ])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "job-server",
+                "init",
+                "--config",
+                str(config),
+                "--data-dir",
+                str(tmp_path / "data"),
+                *options,
+            ],
+        )
         code = main()
         captured = capsys.readouterr()
         return code, captured.out + captured.err

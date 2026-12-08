@@ -47,7 +47,8 @@ MIN_PASSWORD_LENGTH = 4
 def password_hash(password):
     if not isinstance(password, str) or not MIN_PASSWORD_LENGTH <= len(password) <= 1024:
         reject(
-            400, "password_policy",
+            400,
+            "password_policy",
             f"Password must contain {MIN_PASSWORD_LENGTH}–1024 characters",
         )
     salt = secrets.token_bytes(16)
@@ -97,9 +98,7 @@ class Auth:
                 self.attempts = defaultdict(
                     deque, {k: v for k, v in self.attempts.items() if v and v[-1] > now - 60}
                 )
-                self.limited_logged = {
-                    k: v for k, v in self.limited_logged.items() if v > now - 60
-                }
+                self.limited_logged = {k: v for k, v in self.limited_logged.items() if v > now - 60}
             history = self.attempts[address]
             while history and history[0] < now - 60:
                 history.popleft()
@@ -139,11 +138,13 @@ class Auth:
         encoded = password_hash(password)
         identifier = str(uuid.uuid4())
         with self.db.transaction() as c:
-            if initial_admin and c.execute(
-                "SELECT 1 FROM users WHERE role='admin' AND enabled=1"
-            ).fetchone():
+            if (
+                initial_admin
+                and c.execute("SELECT 1 FROM users WHERE role='admin' AND enabled=1").fetchone()
+            ):
                 reject(
-                    409, "admin_exists",
+                    409,
+                    "admin_exists",
                     "An administrator already exists. Sign in with that administrator account.",
                 )
             if principal is not None:
@@ -179,8 +180,10 @@ class Auth:
         if not verified or not user or not user["enabled"]:
             # The caller only ever sees "Invalid credentials"; the log says why.
             reason = (
-                "unknown_user" if not user
-                else "wrong_password" if not verified
+                "unknown_user"
+                if not user
+                else "wrong_password"
+                if not verified
                 else "disabled_user"
             )
             self.failure(
@@ -203,7 +206,9 @@ class Auth:
             self.db.event(c, "login", user["id"], web=web, **origin(address, tailscale_user))
             c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
             if web:
-                return self.issue(c, user["id"], scope="web", lifetime=min(self.settings.token_seconds, 900))
+                return self.issue(
+                    c, user["id"], scope="web", lifetime=min(self.settings.token_seconds, 900)
+                )
             return self.issue(c, user["id"], scope="enrollment", lifetime=300)
 
     def logout(self, principal):
@@ -225,7 +230,10 @@ class Auth:
         # Per account as well as per address, so one stolen token cannot guess quickly.
         self.rate_limit("password:" + principal["user_id"])
         user = self.db.one("SELECT password_hash FROM users WHERE id=?", (principal["user_id"],))
-        if not verify_password(current, user["password_hash"] if user else self.dummy_hash) or not user:
+        if (
+            not verify_password(current, user["password_hash"] if user else self.dummy_hash)
+            or not user
+        ):
             # Not 401: a mistyped password must not end the signed-in session.
             reject(403, "invalid_password", "The current password is incorrect")
         if new == current:
@@ -247,7 +255,8 @@ class Auth:
             )
             revoked = (
                 self._revoke_user_devices(c, principal["user_id"], principal["device_id"])
-                if revoke_devices else 0
+                if revoke_devices
+                else 0
             )
             self.db.event(c, "password_changed", principal["user_id"], devices_revoked=revoked)
         return {"changed": True, "devices_revoked": revoked}
@@ -273,7 +282,12 @@ class Auth:
             c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             revoked = self._revoke_user_devices(c, user_id) if revoke_devices else 0
             self.db.event(
-                c, "password_reset", actor, user_id=user_id, devices_revoked=revoked, local=local,
+                c,
+                "password_reset",
+                actor,
+                user_id=user_id,
+                devices_revoked=revoked,
+                local=local,
             )
         return {"reset": True, "devices_revoked": revoked}
 
@@ -290,7 +304,9 @@ class Auth:
             if not enabled:
                 c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             self.db.event(
-                c, "user_enabled" if enabled else "user_disabled", principal["user_id"],
+                c,
+                "user_enabled" if enabled else "user_disabled",
+                principal["user_id"],
                 user_id=user_id,
             )
 
@@ -329,7 +345,8 @@ class Auth:
                 (user_id,),
             ).fetchone():
                 reject(
-                    409, "user_has_active_jobs",
+                    409,
+                    "user_has_active_jobs",
                     "This user has jobs still waiting or running. Cancel them or let them "
                     "finish, or disable the account instead.",
                 )
@@ -346,8 +363,12 @@ class Auth:
                 ("deleted-" + user_id, DELETED_ROLE, user_id),
             )
             self.db.event(
-                c, "user_deleted", principal["user_id"], user_id=user_id,
-                username=user["username"], jobs_kept=kept,
+                c,
+                "user_deleted",
+                principal["user_id"],
+                user_id=user_id,
+                username=user["username"],
+                jobs_kept=kept,
             )
         return {"deleted": True, "jobs_kept": kept}
 
@@ -371,7 +392,10 @@ class Auth:
             not result
             or not result["enabled"]
             or result["expires"] <= time.time()
-            or (result["scope"] != scope and not (allow_web and scope == "access" and result["scope"] == "web"))
+            or (
+                result["scope"] != scope
+                and not (allow_web and scope == "access" and result["scope"] == "web")
+            )
             or (result["scope"] == "web" and not self.settings.web_ui)
             or result["revoked_at"]
         ):
@@ -391,7 +415,11 @@ class Auth:
 
     def enroll(self, principal, device_id, public_key):
         if principal["scope"] == "web":
-            reject(403, "device_registration_forbidden", "Register persistent devices from the desktop client")
+            reject(
+                403,
+                "device_registration_forbidden",
+                "Register persistent devices from the desktop client",
+            )
         self.fresh(principal)
         try:
             uuid.UUID(device_id)
@@ -422,8 +450,10 @@ class Auth:
         )
         if not device or device["revoked_at"] or not device["enabled"]:
             reason = (
-                "unknown_device" if not device
-                else "revoked_device" if device["revoked_at"]
+                "unknown_device"
+                if not device
+                else "revoked_device"
+                if device["revoked_at"]
                 else "disabled_user"
             )
             self.failure(

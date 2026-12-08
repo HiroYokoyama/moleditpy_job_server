@@ -44,7 +44,17 @@ def test_a_count_trend_scales_to_its_largest_value(qt):
     assert trend._scale() == 5
     from job_server.ui.meters import round_top
 
-    assert [round_top(n) for n in (0, 1, 2, 4, 5, 9, 10, 37, 50)] == [1, 2, 5, 5, 10, 10, 20, 50, 100]
+    assert [round_top(n) for n in (0, 1, 2, 4, 5, 9, 10, 37, 50)] == [
+        1,
+        2,
+        5,
+        5,
+        10,
+        10,
+        20,
+        50,
+        100,
+    ]
     assert trend.describe(0, 4.0).endswith("— 4")
 
 
@@ -73,10 +83,16 @@ def test_the_dashboard_draws_the_server_history_and_switches_span(tmp_path, qt, 
         board._set_usage("cpu", None, None)
         assert not board.metric_bars["cpu"]._known
         now = time.time()
-        board._merge_history({"interval": 10, "keep_seconds": 21600, "samples": [
-            [now - 20, 1, 0, 30.0, 40.0, 25.0, 10.0],
-            [now - 10, 2, 1, 35.0, 41.0, 50.0, 20.0],
-        ]})
+        board._merge_history(
+            {
+                "interval": 10,
+                "keep_seconds": 21600,
+                "samples": [
+                    [now - 20, 1, 0, 30.0, 40.0, 25.0, 10.0],
+                    [now - 10, 2, 1, 35.0, 41.0, 50.0, 20.0],
+                ],
+            }
+        )
         assert board.metric_trends["running"].samples[-1][1] == 2
         assert board.metric_trends["memory"].samples[0][1] == 10.0
         board._merge_history({"interval": 10, "samples": [[now - 10, 9, 9, 9, 9, 9, 9]]})

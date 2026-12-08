@@ -116,8 +116,10 @@ def _merge(older, newer):
         # The activity row number when there is one: the same row written
         # again must not count twice because, say, its user has since been
         # deleted and it now names an id instead.
-        key = entry["seq"] if isinstance(entry.get("seq"), int) else json.dumps(
-            entry, sort_keys=True, default=str
+        key = (
+            entry["seq"]
+            if isinstance(entry.get("seq"), int)
+            else json.dumps(entry, sort_keys=True, default=str)
         )
         if key not in seen:
             seen.add(key)
@@ -146,7 +148,9 @@ def build(db, settings, job, folder, previous=None):
     first_note = spec.get("note", "") if not notes else notes[0]["previous"]
     if first_note:
         # The note it was submitted with, before any change was recorded.
-        notes.insert(0, {"at": job["created_at"], "by": names.get(job["owner_id"], ""), "note": first_note})
+        notes.insert(
+            0, {"at": job["created_at"], "by": names.get(job["owner_id"], ""), "note": first_note}
+        )
     machine = _this_machine()
     return {
         "format": FORMAT,
@@ -181,7 +185,9 @@ def build(db, settings, job, folder, previous=None):
             "auto_download": spec.get("auto_download", True),
             "chain_any": spec.get("chain_any", False),
             "after_job": spec.get("after_job"),
-            "files": [entry.get("path") for entry in spec.get("files", []) if isinstance(entry, dict)],
+            "files": [
+                entry.get("path") for entry in spec.get("files", []) if isinstance(entry, dict)
+            ],
         },
         "execution": {
             "work_dir": str(folder),
@@ -201,16 +207,16 @@ def write(db, settings, job):
     """Write one job's record; the path written, or None when it has no folder."""
     if job["state"] in _NO_FOLDER:
         return None
-    folder = work_directory(
-        settings, job["work_root"], job["id"], archive_path=job["archive_path"]
-    )
+    folder = work_directory(settings, job["work_root"], job["id"], archive_path=job["archive_path"])
     if not folder.is_dir() or is_link(folder):
         return None
     path = folder / RECORD_NAME
     if is_link(path):
         return None
     record = build(db, settings, job, folder, read_previous(path))
-    atomic_write(path, (json.dumps(record, indent=1, sort_keys=True, default=str) + "\n").encode("utf-8"))
+    atomic_write(
+        path, (json.dumps(record, indent=1, sort_keys=True, default=str) + "\n").encode("utf-8")
+    )
     return path
 
 

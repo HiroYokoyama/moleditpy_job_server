@@ -331,10 +331,15 @@ def build(destination):
             patched = path.read_text("utf-8")
             if original != patched:
                 name = path.relative_to(destination).as_posix()
-                diffs.extend(difflib.unified_diff(
-                    original.splitlines(keepends=True), patched.splitlines(keepends=True),
-                    fromfile="a/job_manager/" + name, tofile="b/job_manager/" + name, n=0,
-                ))
+                diffs.extend(
+                    difflib.unified_diff(
+                        original.splitlines(keepends=True),
+                        patched.splitlines(keepends=True),
+                        fromfile="a/job_manager/" + name,
+                        tofile="b/job_manager/" + name,
+                        n=0,
+                    )
+                )
         return "".join(diffs)
     diffs = []
     for name, patcher in PATCHERS.items():
@@ -368,7 +373,9 @@ def main():
                 archive.write(path, "job_manager/" + path.relative_to(target).as_posix())
             for name in ("LICENSE", "COPYING", "LICENSING.md"):
                 archive.write(ROOT / name, "job_manager/" + name)
-            archive.write(ROOT / "upstream" / "job_manager" / "LICENSE", "job_manager/UPSTREAM_LICENSE")
+            archive.write(
+                ROOT / "upstream" / "job_manager" / "LICENSE", "job_manager/UPSTREAM_LICENSE"
+            )
     print(output)
 
 

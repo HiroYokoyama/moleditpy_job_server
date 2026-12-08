@@ -101,7 +101,10 @@ def test_real_process_can_start_stop_and_restart_with_saved_credentials(tmp_path
         with (tmp_path / "startup.log").open("ab") as log:
             process = subprocess.Popen(
                 [sys.executable, "-m", "job_server", "serve", "--config", str(config)],
-                env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
                 creationflags=0x08000000 if os.name == "nt" else 0,
             )
         try:

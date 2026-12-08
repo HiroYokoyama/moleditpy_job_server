@@ -18,7 +18,7 @@ def patch_native_menu_fixture(tests_directory):
     before = 'with patch.object(QMenu, "exec", capture):'
     after = (
         'with patch.object(self.dialog.menu_job, "exec", '
-        'lambda *args, **kwargs: capture(self.dialog.menu_job, *args, **kwargs)):'
+        "lambda *args, **kwargs: capture(self.dialog.menu_job, *args, **kwargs)):"
     )
     if 'with patch.object(menu, "exec", return_value=None) as execute:' in text:
         return  # Upstream now patches the menu instance directly.

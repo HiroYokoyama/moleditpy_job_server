@@ -135,7 +135,9 @@ class Maintenance:
 
     def _measure(self, job, floor=0.0):
         folder = work_directory(
-            self.settings, job["work_root"], job["id"],
+            self.settings,
+            job["work_root"],
+            job["id"],
             archive_path=job["archive_path"],
         )
         # The stamp is the walk's start, not its end: a job that ends
@@ -195,7 +197,9 @@ class Maintenance:
             if self.stop_event.is_set():
                 return
             folder = work_directory(
-                self.settings, job["work_root"], job["id"],
+                self.settings,
+                job["work_root"],
+                job["id"],
                 archive_path=job["archive_path"],
             )
             try:
@@ -326,9 +330,12 @@ class Maintenance:
         if not folder.is_dir():
             return []
         found = [
-            path for path in folder.iterdir()
-            if path.name.startswith(BACKUP_PREFIX) and path.name.endswith(BACKUP_SUFFIX)
-            and path.is_file() and not is_link(path)
+            path
+            for path in folder.iterdir()
+            if path.name.startswith(BACKUP_PREFIX)
+            and path.name.endswith(BACKUP_SUFFIX)
+            and path.is_file()
+            and not is_link(path)
         ]
         # Oldest first by time written: names of copies made in one second do not sort so.
         return sorted(found, key=lambda path: (path.stat().st_mtime, path.name))
@@ -337,7 +344,10 @@ class Maintenance:
         if not self.settings.db_backup:
             return None
         existing = self.backups()
-        if existing and time.time() - existing[-1].stat().st_mtime < self.settings.db_backup_hours * 3600:
+        if (
+            existing
+            and time.time() - existing[-1].stat().st_mtime < self.settings.db_backup_hours * 3600
+        ):
             return None
         return self.backup_now()
 
@@ -379,9 +389,12 @@ class Maintenance:
         if not folder.is_dir():
             return []
         return sorted(
-            path for path in folder.iterdir()
-            if path.name.startswith(EVENT_ARCHIVE_PREFIX) and path.name.endswith(BACKUP_SUFFIX)
-            and path.is_file() and not is_link(path)
+            path
+            for path in folder.iterdir()
+            if path.name.startswith(EVENT_ARCHIVE_PREFIX)
+            and path.name.endswith(BACKUP_SUFFIX)
+            and path.is_file()
+            and not is_link(path)
         )
 
     def event_cutoff(self, now=None):

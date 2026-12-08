@@ -40,6 +40,7 @@ def test_live_descendants_still_receive_kill_after_leader_exits(monkeypatch):
     monkeypatch.setattr(native.os, "killpg", killpg, raising=False)
     native.terminate(process, None, grace=0)
     assert [call.args for call in killpg.call_args_list] == [
-        (12345, signal.SIGTERM), (12345, signal.SIGKILL),
+        (12345, signal.SIGTERM),
+        (12345, signal.SIGKILL),
     ]
     process.wait.assert_called_once_with(timeout=10)

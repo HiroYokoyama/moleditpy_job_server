@@ -195,7 +195,10 @@ def _client(settings, timeout=10):
     session = _load_session(settings)
     if session and session["expires"] > time.time() + 10:
         client.token, client.expires = session["token"], session["expires"]
-        client.authenticated_at, client.server_id = session["authenticated_at"], session["server_id"]
+        client.authenticated_at, client.server_id = (
+            session["authenticated_at"],
+            session["server_id"],
+        )
         client.cached_session = True
     _CLIENTS.append((settings, client))
     return client
@@ -246,11 +249,15 @@ def remember_sessions():
             continue
         saved.add(path)
         try:
-            data = json.dumps({
-                "device_id": load_key(key_path(settings))["device_id"],
-                "server_id": client.server_id, "token": client.token, "expires": client.expires,
-                "authenticated_at": client.authenticated_at,
-            }).encode()
+            data = json.dumps(
+                {
+                    "device_id": load_key(key_path(settings))["device_id"],
+                    "server_id": client.server_id,
+                    "token": client.token,
+                    "expires": client.expires,
+                    "authenticated_at": client.authenticated_at,
+                }
+            ).encode()
             atomic_write(path, b"DPAPI\n" + dpapi(data) if os.name == "nt" else data)
         except Exception:
             path.unlink(missing_ok=True)  # an unsaved token only costs a sign-in
@@ -310,8 +317,10 @@ def cmd_start(args, settings):
     except (RuntimeError, TimeoutError) as exc:
         raise CliError(f"{exc} Log: {settings.root / 'logs' / 'startup.log'}") from None
     pid = _owner_pid(settings)
-    print(("Server started" if started else "Server is already running")
-          + (f" (pid {pid})." if pid else "."))
+    print(
+        ("Server started" if started else "Server is already running")
+        + (f" (pid {pid})." if pid else ".")
+    )
     for url in [_local_url(settings), *settings.connection_urls]:
         print(f"  {url}")
     return 0
@@ -393,8 +402,10 @@ def cmd_status(args, settings):
         _json(result)
         return 0
     state = "ON" if health.get("status") == "ok" else health.get("status", "?").upper()
-    print(f"Server is {state}: Job Server {health.get('server_version', '?')}"
-          f" on {health.get('hostname', '?')}" + (f" (pid {result['pid']})" if result["pid"] else ""))
+    print(
+        f"Server is {state}: Job Server {health.get('server_version', '?')}"
+        f" on {health.get('hostname', '?')}" + (f" (pid {result['pid']})" if result["pid"] else "")
+    )
     if health.get("label"):
         print(f"  {health['label']}")
     if health.get("description"):
@@ -444,7 +455,7 @@ def cmd_logs(args, settings):
             start = max(0, start - block)
             stream.seek(start)
             data = stream.read(size - start)
-        lines = data.splitlines()[-args.lines:] if args.lines else []
+        lines = data.splitlines()[-args.lines :] if args.lines else []
         for line in lines:
             print(line.decode("utf-8", errors="replace"))
         if not args.follow:
@@ -474,8 +485,11 @@ def cmd_drain(args, settings):
         while True:
             running = _request(client, "GET", "/system/resources")["running"]
             if running != last:
-                print(f"Waiting for {running} running job(s) to finish..." if running
-                      else "No job is running.")
+                print(
+                    f"Waiting for {running} running job(s) to finish..."
+                    if running
+                    else "No job is running."
+                )
                 last = running
             if not running:
                 break
@@ -493,8 +507,10 @@ def cmd_drain(args, settings):
         print(f"The queue stays paused; resume it with: {_command('queue resume', args)}")
         return 0
     stop_and_wait(client, settings.root)
-    print("Server stopped. The queue stays paused after the next start; resume it with: "
-          + _command("queue resume", args))
+    print(
+        "Server stopped. The queue stays paused after the next start; resume it with: "
+        + _command("queue resume", args)
+    )
     return 0
 
 
@@ -526,8 +542,10 @@ def cmd_login(args, settings):
     from .credentials import load_key
 
     device = load_key(path)["device_id"]
-    print(f"Signed in as {me['username']} ({me['role']}). "
-          f"This command line is registered as device {_short(device)}.")
+    print(
+        f"Signed in as {me['username']} ({me['role']}). "
+        f"This command line is registered as device {_short(device)}."
+    )
     return 0
 
 
@@ -571,8 +589,7 @@ def cmd_queue(args, settings):
     action = getattr(args, "queue_action", None) or "show"
     if action in {"pause", "resume"}:
         _request(client, "POST", "/admin/queue/pause", {"paused": action == "pause"})
-        print("Queue paused: no waiting job will start." if action == "pause"
-              else "Queue resumed.")
+        print("Queue paused: no waiting job will start." if action == "pause" else "Queue resumed.")
         return 0
     queue = _request(client, "GET", "/queue")
     if args.json:
@@ -581,21 +598,34 @@ def cmd_queue(args, settings):
     print("Queue is PAUSED." if queue["paused"] else "Queue is running.")
     print(f"\nRunning ({len(queue['running'])}):")
     if queue["running"]:
-        _table(queue["running"], [
-            ("Job", lambda r: _short(r["job_id"]) or "-"), ("Name", lambda r: r["name"]),
-            ("Owner", lambda r: r["owner"]), ("CPUs", lambda r: r["cpus"]),
-            ("Memory", lambda r: _mb(r["memory_mb"])), ("Started", lambda r: _time(r["started_at"])),
-            ("Note", lambda r: _one_line(r.get("note", ""))),
-        ])
+        _table(
+            queue["running"],
+            [
+                ("Job", lambda r: _short(r["job_id"]) or "-"),
+                ("Name", lambda r: r["name"]),
+                ("Owner", lambda r: r["owner"]),
+                ("CPUs", lambda r: r["cpus"]),
+                ("Memory", lambda r: _mb(r["memory_mb"])),
+                ("Started", lambda r: _time(r["started_at"])),
+                ("Note", lambda r: _one_line(r.get("note", ""))),
+            ],
+        )
     print(f"\nWaiting ({len(queue['waiting'])}):")
     if queue["waiting"]:
-        _table(queue["waiting"], [
-            ("#", lambda r: r["position"]), ("Job", lambda r: _short(r["job_id"]) or "-"),
-            ("Name", lambda r: r["name"]), ("Owner", lambda r: r["owner"]),
-            ("State", lambda r: r["display_state"] + (" FORCE" if r["force_run"] else "")),
-            ("Priority", lambda r: r["priority"]), ("CPUs", lambda r: r["cpus"]),
-            ("Memory", lambda r: _mb(r["memory_mb"])), ("Note", lambda r: _one_line(r.get("note", ""))),
-        ])
+        _table(
+            queue["waiting"],
+            [
+                ("#", lambda r: r["position"]),
+                ("Job", lambda r: _short(r["job_id"]) or "-"),
+                ("Name", lambda r: r["name"]),
+                ("Owner", lambda r: r["owner"]),
+                ("State", lambda r: r["display_state"] + (" FORCE" if r["force_run"] else "")),
+                ("Priority", lambda r: r["priority"]),
+                ("CPUs", lambda r: r["cpus"]),
+                ("Memory", lambda r: _mb(r["memory_mb"])),
+                ("Note", lambda r: _one_line(r.get("note", ""))),
+            ],
+        )
     return 0
 
 
@@ -619,7 +649,8 @@ def _resolve_job(client, text):
     matches = [job["id"] for job in jobs if job["id"].startswith(text)]
     if len(matches) != 1:
         raise CliError(
-            f"No job ID starts with {text!r}" if not matches
+            f"No job ID starts with {text!r}"
+            if not matches
             else f"{len(matches)} job IDs start with {text!r}; give more characters"
         )
     return matches[0]
@@ -642,15 +673,23 @@ def _print_job(job):
     spec = job.get("spec", {})
     resources = spec.get("resources", {})
     fields = [
-        ("ID", job["id"]), ("Number", job.get("number")), ("Name", spec.get("name", "")),
+        ("ID", job["id"]),
+        ("Number", job.get("number")),
+        ("Name", spec.get("name", "")),
         ("Note", spec.get("note", "")),
-        ("State", job.get("display_state", job["state"])), ("Reason", job.get("reason", "")),
-        ("Priority", job.get("priority")), ("Held", "yes" if job.get("held") else "no"),
+        ("State", job.get("display_state", job["state"])),
+        ("Reason", job.get("reason", "")),
+        ("Priority", job.get("priority")),
+        ("Held", "yes" if job.get("held") else "no"),
         ("Force run", "yes" if job.get("force_run") else "no"),
-        ("CPUs", resources.get("cpus_per_task")), ("Memory", _mb(resources.get("memory_mb"))),
-        ("Created", _time(job.get("created_at"))), ("Started", _time(job.get("started_at"))),
-        ("Ended", _time(job.get("ended_at"))), ("Exit code", job.get("exit_code")),
-        ("Waiting ahead", job.get("queue_ahead")), ("Command", spec.get("command", "")),
+        ("CPUs", resources.get("cpus_per_task")),
+        ("Memory", _mb(resources.get("memory_mb"))),
+        ("Created", _time(job.get("created_at"))),
+        ("Started", _time(job.get("started_at"))),
+        ("Ended", _time(job.get("ended_at"))),
+        ("Exit code", job.get("exit_code")),
+        ("Waiting ahead", job.get("queue_ahead")),
+        ("Command", spec.get("command", "")),
     ]
     for label, value in fields:
         if value not in (None, ""):
@@ -671,11 +710,19 @@ def cmd_jobs(args, settings):
         names = _user_names(client) if args.all else {}
         columns = [
             ("No.", lambda j: j.get("number") or ""),
-            ("Job", lambda j: _short(j["id"])), ("Name", lambda j: j["spec"].get("name", "")),
+            ("Job", lambda j: _short(j["id"])),
+            ("Name", lambda j: j["spec"].get("name", "")),
             ("State", lambda j: j.get("display_state", j["state"])),
             ("CPUs", lambda j: j["spec"]["resources"]["cpus_per_task"]),
             ("Memory", lambda j: _mb(j["spec"]["resources"]["memory_mb"])),
-            ("Created", lambda j: _time(j["created_at"])), ("Ended", lambda j: _time(j["ended_at"])),
+            # Only when some job asks for GPUs, so a server without them lists as before.
+            *(
+                [("GPUs", lambda j: j["spec"]["resources"].get("gpus", 0))]
+                if any(j["spec"]["resources"].get("gpus") for j in jobs)
+                else []
+            ),
+            ("Created", lambda j: _time(j["created_at"])),
+            ("Ended", lambda j: _time(j["ended_at"])),
             ("Note", lambda j: _one_line(j["spec"].get("note", ""))),
         ]
         if args.all:
@@ -712,8 +759,10 @@ def cmd_jobs(args, settings):
         return 0
     if action in {"hold", "release"}:
         _request(client, "POST", route + "/hold", {"held": action == "hold"})
-        print(f"Job {_short(job_id)} " + ("held: it will not start." if action == "hold"
-                                         else "released."))
+        print(
+            f"Job {_short(job_id)} "
+            + ("held: it will not start." if action == "hold" else "released.")
+        )
         return 0
     admin_route = "/admin/jobs/" + job_id
     if action == "priority":
@@ -725,9 +774,14 @@ def cmd_jobs(args, settings):
             "cpus_per_task": current["cpus_per_task"] if args.cpus is None else args.cpus,
             "memory_mb": current["memory_mb"] if args.memory_mb is None else args.memory_mb,
         }
+        if args.gpus is not None:
+            body["gpus"] = args.gpus
         _request(client, "POST", admin_route + "/resources", body)
-        print(f"Job {_short(job_id)} now reserves {body['cpus_per_task']} CPUs and "
-              f"{_mb(body['memory_mb'])}.")
+        gpus = body.get("gpus", current.get("gpus", 0))
+        print(
+            f"Job {_short(job_id)} now reserves {body['cpus_per_task']} CPUs and "
+            f"{_mb(body['memory_mb'])}" + (f" and {gpus} GPU(s)." if gpus else ".")
+        )
     elif action == "owner":
         user = _find_user(client, args.username)
         _request(client, "POST", admin_route + "/owner", {"user_id": user["id"]})
@@ -736,8 +790,10 @@ def cmd_jobs(args, settings):
         if not args.undo:
             _confirm(f"Run job {_short(job_id)} even if it exceeds the free budget?", args)
         _request(client, "POST", admin_route + "/force-run", {"force_run": not args.undo})
-        print(f"Force-run request for job {_short(job_id)} "
-              + ("withdrawn." if args.undo else "recorded."))
+        print(
+            f"Force-run request for job {_short(job_id)} "
+            + ("withdrawn." if args.undo else "recorded.")
+        )
     elif action == "mark-lost":
         _confirm(f"Mark job {_short(job_id)} as lost? Its reservation is released.", args)
         _request(client, "POST", admin_route + "/mark-lost")
@@ -763,7 +819,12 @@ def _job_log(client, route, args):
             if not args.follow or ended:
                 return 0
             # Read once more after the job ends, for what it wrote last.
-            ended = _request(client, "GET", route)["state"] in {"DONE", "FAILED", "CANCELLED", "LOST"}
+            ended = _request(client, "GET", route)["state"] in {
+                "DONE",
+                "FAILED",
+                "CANCELLED",
+                "LOST",
+            }
             if not ended:
                 time.sleep(2)
     except KeyboardInterrupt:
@@ -788,17 +849,25 @@ def cmd_users(args, settings):
         if args.json:
             _json(users)
             return 0
-        _table(users, [
-            ("Username", lambda u: u["username"]), ("Role", lambda u: u["role"]),
-            ("Enabled", lambda u: "yes" if u["enabled"] else "no"),
-            ("Created", lambda u: _time(u["created_at"])),
-        ])
+        _table(
+            users,
+            [
+                ("Username", lambda u: u["username"]),
+                ("Role", lambda u: u["role"]),
+                ("Enabled", lambda u: "yes" if u["enabled"] else "no"),
+                ("Created", lambda u: _time(u["created_at"])),
+            ],
+        )
         return 0
     if action == "add":
         password = _ask_password("Initial password: ", repeat=True)
         role = "admin" if args.admin else "user"
-        _request(client, "POST", "/admin/users",
-                 {"username": args.username, "password": password, "role": role})
+        _request(
+            client,
+            "POST",
+            "/admin/users",
+            {"username": args.username, "password": password, "role": role},
+        )
         print(f"{'Administrator' if args.admin else 'User'} {args.username} created.")
         return 0
     user = _find_user(client, args.username)
@@ -814,13 +883,21 @@ def cmd_users(args, settings):
         print(f"{user['username']} deleted.")
     elif action == "role":
         _request(client, "POST", route + "/role", {"role": args.role})
-        print(f"{user['username']} is now {'an administrator' if args.role == 'admin' else 'a user'}.")
+        print(
+            f"{user['username']} is now {'an administrator' if args.role == 'admin' else 'a user'}."
+        )
     elif action == "password":
         password = _ask_password(f"New password for {user['username']}: ", repeat=True)
-        _request(client, "POST", route + "/password",
-                 {"new_password": password, "revoke_devices": args.revoke_devices})
-        print(f"Password of {user['username']} changed"
-              + (" and their devices revoked." if args.revoke_devices else "."))
+        _request(
+            client,
+            "POST",
+            route + "/password",
+            {"new_password": password, "revoke_devices": args.revoke_devices},
+        )
+        print(
+            f"Password of {user['username']} changed"
+            + (" and their devices revoked." if args.revoke_devices else ".")
+        )
     return 0
 
 
@@ -835,19 +912,25 @@ def cmd_devices(args, settings):
         from .credentials import load_key
 
         mine = load_key(key_path(settings))["device_id"]
-        _table(devices, [
-            ("Device", lambda d: _short(d["id"]) + (" (this)" if d["id"] == mine else "")),
-            ("User", lambda d: names.get(d["user_id"], _short(d["user_id"]))),
-            ("Registered", lambda d: _time(d["created_at"])),
-            ("Last access", lambda d: _time(d["last_access"])),
-            ("Last from", _device_origin),
-            ("Revoked", lambda d: _time(d["revoked_at"]) or "-"),
-        ])
+        _table(
+            devices,
+            [
+                ("Device", lambda d: _short(d["id"]) + (" (this)" if d["id"] == mine else "")),
+                ("User", lambda d: names.get(d["user_id"], _short(d["user_id"]))),
+                ("Registered", lambda d: _time(d["created_at"])),
+                ("Last access", lambda d: _time(d["last_access"])),
+                ("Last from", _device_origin),
+                ("Revoked", lambda d: _time(d["revoked_at"]) or "-"),
+            ],
+        )
         return 0
     matches = [d for d in devices if d["id"].startswith(args.device.lower())]
     if len(matches) != 1:
-        raise CliError(f"No device ID starts with {args.device!r}" if not matches
-                       else f"{len(matches)} device IDs start with {args.device!r}")
+        raise CliError(
+            f"No device ID starts with {args.device!r}"
+            if not matches
+            else f"{len(matches)} device IDs start with {args.device!r}"
+        )
     device = matches[0]
     _confirm(f"Revoke device {_short(device['id'])}? It must sign in again to be used.", args)
     _request(client, "POST", f"/admin/devices/{device['id']}/revoke")
@@ -862,13 +945,17 @@ def cmd_events(args, settings):
         _json(events)
         return 0
     names = _user_names(client)
-    _table(events, [
-        ("Seq", lambda e: e["seq"]), ("Time", lambda e: _time(e["timestamp"])),
-        ("Event", lambda e: e["event"]),
-        ("Actor", lambda e: names.get(e["actor"], _short(e["actor"])) if e["actor"] else ""),
-        ("Job", lambda e: _short(e["job_id"])),
-        ("Details", lambda e: "" if e["details"] in ("{}", "") else e["details"]),
-    ])
+    _table(
+        events,
+        [
+            ("Seq", lambda e: e["seq"]),
+            ("Time", lambda e: _time(e["timestamp"])),
+            ("Event", lambda e: e["event"]),
+            ("Actor", lambda e: names.get(e["actor"], _short(e["actor"])) if e["actor"] else ""),
+            ("Job", lambda e: _short(e["job_id"])),
+            ("Details", lambda e: "" if e["details"] in ("{}", "") else e["details"]),
+        ],
+    )
     return 0
 
 
@@ -896,44 +983,57 @@ def add_commands(sub):
     ):
         child = _parser(sub, name, handler, text)
         child.add_argument(
-            "--force", action="store_true",
+            "--force",
+            action="store_true",
             help="stop the server process when a signed shutdown is not possible",
         )
-    _parser(sub, "status", cmd_status, "show whether the server runs, and its queue",
-            [as_json])
+    _parser(sub, "status", cmd_status, "show whether the server runs, and its queue", [as_json])
     logs = _parser(sub, "logs", cmd_logs, "list the server logs, or show one")
     logs.add_argument("name", nargs="?", help="daemon, startup or gui")
     logs.add_argument("-n", "--lines", type=int, default=50, help="lines to show (default 50)")
     logs.add_argument("-f", "--follow", action="store_true", help="keep printing new lines")
-    drain = _parser(sub, "drain", cmd_drain,
-                    "pause the queue, wait for running jobs to finish, then stop the server")
+    drain = _parser(
+        sub,
+        "drain",
+        cmd_drain,
+        "pause the queue, wait for running jobs to finish, then stop the server",
+    )
     drain.add_argument("--timeout", type=float, help="give up after this many seconds")
     drain.add_argument("--interval", type=float, default=10, help=argparse.SUPPRESS)
-    drain.add_argument("--no-stop", action="store_true",
-                       help="leave the server running once no job runs")
+    drain.add_argument(
+        "--no-stop", action="store_true", help="leave the server running once no job runs"
+    )
 
     login = _parser(sub, "login", cmd_login, "register this command line and sign in")
     login.add_argument("username", nargs="?")
     logout = _parser(sub, "logout", cmd_logout, "revoke this command line's device and sign out")
-    logout.add_argument("--local-only", action="store_true",
-                        help="only delete the saved key, without asking the server")
+    logout.add_argument(
+        "--local-only",
+        action="store_true",
+        help="only delete the saved key, without asking the server",
+    )
     _parser(sub, "whoami", cmd_whoami, "show the signed-in account", [as_json])
 
     queue = _parser(sub, "queue", cmd_queue, "show, pause or resume the queue", [as_json])
     actions = queue.add_subparsers(dest="queue_action")
-    for name, text in (("show", "show running and waiting jobs"),
-                       ("pause", "keep waiting jobs from starting"),
-                       ("resume", "let waiting jobs start again")):
+    for name, text in (
+        ("show", "show running and waiting jobs"),
+        ("pause", "keep waiting jobs from starting"),
+        ("resume", "let waiting jobs start again"),
+    ):
         _parser(actions, name, cmd_queue, text, [as_json])
 
     jobs = _parser(sub, "jobs", cmd_jobs, "list and manage jobs")
     actions = jobs.add_subparsers(dest="jobs_action")
-    listing = _parser(actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)",
-                      [as_json])
+    listing = _parser(
+        actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)", [as_json]
+    )
     for target in (jobs, listing):
         target.add_argument("--all", action="store_true", help="every user's jobs (administrator)")
         target.add_argument("--state", action="append", help="only this state (repeatable)")
-        target.add_argument("--limit", type=int, default=100, help="at most this many (default 100)")
+        target.add_argument(
+            "--limit", type=int, default=100, help="at most this many (default 100)"
+        )
         if target is jobs:
             target.add_argument("--json", action="store_true", help="print JSON")
     one = argparse.ArgumentParser(add_help=False)
@@ -945,26 +1045,38 @@ def add_commands(sub):
     _parser(actions, "cancel", cmd_jobs, "cancel a job", [one, yes])
     _parser(actions, "hold", cmd_jobs, "keep a waiting job from starting", [one])
     _parser(actions, "release", cmd_jobs, "let a held job start", [one])
-    note = _parser(actions, "note", cmd_jobs, "replace a job's note (\"\" clears it)", [one])
+    note = _parser(actions, "note", cmd_jobs, 'replace a job\'s note ("" clears it)', [one])
     note.add_argument("text", help="free text, up to 2000 characters")
     priority = _parser(actions, "priority", cmd_jobs, "set a waiting job's priority", [one])
     priority.add_argument("priority", type=int, help="-1000 to 1000; higher starts first")
-    resources = _parser(actions, "resources", cmd_jobs,
-                        "change what a waiting or running job reserves", [one])
+    resources = _parser(
+        actions, "resources", cmd_jobs, "change what a waiting or running job reserves", [one]
+    )
     resources.add_argument("--cpus", type=int)
     resources.add_argument("--memory-mb", type=int)
+    resources.add_argument("--gpus", type=int)
     owner = _parser(actions, "owner", cmd_jobs, "give a job to another user", [one])
     owner.add_argument("username")
-    force = _parser(actions, "force-run", cmd_jobs,
-                    "start a waiting job even beyond the free budget", [one, yes])
+    force = _parser(
+        actions,
+        "force-run",
+        cmd_jobs,
+        "start a waiting job even beyond the free budget",
+        [one, yes],
+    )
     force.add_argument("--undo", action="store_true", help="withdraw the request")
-    _parser(actions, "mark-lost", cmd_jobs,
-            "release a stuck job the server can no longer follow", [one, yes])
-    _parser(actions, "move-finished", cmd_jobs,
-            "queue finished jobs for the finished-jobs folder")
+    _parser(
+        actions,
+        "mark-lost",
+        cmd_jobs,
+        "release a stuck job the server can no longer follow",
+        [one, yes],
+    )
+    _parser(actions, "move-finished", cmd_jobs, "queue finished jobs for the finished-jobs folder")
 
-    users = _parser(sub, "users", cmd_users, "list and manage user accounts (administrator)",
-                    [as_json])
+    users = _parser(
+        sub, "users", cmd_users, "list and manage user accounts (administrator)", [as_json]
+    )
     actions = users.add_subparsers(dest="users_action")
     _parser(actions, "list", cmd_users, "list users", [as_json])
     name = argparse.ArgumentParser(add_help=False)
@@ -977,11 +1089,11 @@ def add_commands(sub):
     role = _parser(actions, "role", cmd_users, "make a user an administrator or not", [name])
     role.add_argument("role", choices=["user", "admin"])
     password = _parser(actions, "password", cmd_users, "set a user's password", [name])
-    password.add_argument("--revoke-devices", action="store_true",
-                          help="also revoke the user's registered devices")
+    password.add_argument(
+        "--revoke-devices", action="store_true", help="also revoke the user's registered devices"
+    )
 
-    devices = _parser(sub, "devices", cmd_devices, "list or revoke registered devices",
-                      [as_json])
+    devices = _parser(sub, "devices", cmd_devices, "list or revoke registered devices", [as_json])
     actions = devices.add_subparsers(dest="devices_action")
     _parser(actions, "list", cmd_devices, "list devices", [as_json])
     revoke = _parser(actions, "revoke", cmd_devices, "revoke a device", [yes])

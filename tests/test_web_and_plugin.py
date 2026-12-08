@@ -89,7 +89,10 @@ def test_tailnet_origin_is_permitted_only_after_explicit_configuration(client):
     client.app.state.settings.public_url = origin
     assert client.get("/assets/app.js", headers={"Origin": origin}).status_code == 200
     assert client.get("/api/v1/health", headers={"Origin": origin}).status_code == 200
-    assert client.get("/api/v1/health", headers={"Origin": "https://other.example.ts.net"}).status_code == 403
+    assert (
+        client.get("/api/v1/health", headers={"Origin": "https://other.example.ts.net"}).status_code
+        == 403
+    )
 
 
 def test_multiple_origins_are_exact_and_do_not_bypass_authentication(client):
@@ -100,8 +103,11 @@ def test_multiple_origins_are_exact_and_do_not_bypass_authentication(client):
     for origin in settings.public_urls:
         assert client.get("/api/v1/health", headers={"Origin": origin}).status_code == 200
         assert client.get("/api/v1/jobs", headers={"Origin": origin}).status_code == 401
-    for origin in ["http://192.168.1.2:8081", "http://192.168.1.2:8080.evil.org",
-                   "https://compute.example.ts.net.evil.org"]:
+    for origin in [
+        "http://192.168.1.2:8081",
+        "http://192.168.1.2:8080.evil.org",
+        "https://compute.example.ts.net.evil.org",
+    ]:
         assert client.get("/api/v1/health", headers={"Origin": origin}).status_code == 403
 
 
@@ -207,9 +213,7 @@ def test_gui_refuses_listener_that_does_not_hold_daemon_lock(tmp_path, monkeypat
         return {"status": "ok", "server_version": "impostor"}
 
     monkeypatch.setattr(dialog.client, "request", answering)
-    monkeypatch.setattr(
-        "job_server.lifecycle.subprocess.Popen", lambda *args, **kwargs: None
-    )
+    monkeypatch.setattr("job_server.lifecycle.subprocess.Popen", lambda *args, **kwargs: None)
 
     def run(call):
         call()

@@ -33,7 +33,9 @@ def test_first_open_offers_setup_without_creating_admin_or_starting_server(dashb
     assert not dashboard.setup_dialog.isVisible()
 
 
-def test_configured_server_skips_automatic_setup_but_guide_remains_available(dashboard, monkeypatch):
+def test_configured_server_skips_automatic_setup_but_guide_remains_available(
+    dashboard, monkeypatch
+):
     dashboard.create_administrator(("admin", "xxxx"))
     monkeypatch.setattr(dashboard, "isVisible", lambda: True)
     dashboard._first_setup()
@@ -55,14 +57,18 @@ def test_setup_saves_an_explicit_lan_listener(dashboard):
     assert saved.allow_lan_http and saved.lan_bind_address == "192.168.1.20"
 
 
-def test_setup_validates_then_creates_and_signs_in_without_second_password_prompt(dashboard, monkeypatch):
+def test_setup_validates_then_creates_and_signs_in_without_second_password_prompt(
+    dashboard, monkeypatch
+):
     dashboard.open_setup()
     guide = dashboard.setup_dialog
     guide.username.setText("admin")
     guide.password.setText("xxxx")
     guide.confirm.setText("wrong")
     calls = []
-    monkeypatch.setattr(dashboard, "_start_and_sign_in", lambda credentials: calls.append(credentials))
+    monkeypatch.setattr(
+        dashboard, "_start_and_sign_in", lambda credentials: calls.append(credentials)
+    )
     monkeypatch.setattr(dashboard, "refresh", lambda: None)
     monkeypatch.setattr(dashboard, "task", lambda work, done, **kwargs: done(work()))
     guide.apply()
@@ -121,7 +127,9 @@ def test_setup_failed_start_retries_sign_in_without_creating_another_admin(dashb
 def test_account_bootstrap_signs_in_in_same_operation(dashboard, monkeypatch):
     monkeypatch.setattr(dashboard, "credentials", lambda title: ("admin", "xxxx"))
     called = []
-    monkeypatch.setattr(dashboard, "_start_and_sign_in", lambda credentials: called.append(credentials))
+    monkeypatch.setattr(
+        dashboard, "_start_and_sign_in", lambda credentials: called.append(credentials)
+    )
     monkeypatch.setattr(dashboard, "refresh", lambda: None)
     monkeypatch.setattr(dashboard, "task", lambda work, done, **kwargs: done(work()))
     dashboard.bootstrap()

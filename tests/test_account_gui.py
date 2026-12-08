@@ -37,9 +37,16 @@ def show_users(dashboard, monkeypatch, jobs=(), resources=None):
     replies = {
         "/health": {"server_version": "fixture"},
         "/me": {"user_id": "me", "username": "admin", "role": "admin"},
-        "/system/resources": {"running": 0, "pending": 0, "reserved_cpus": 0, "cpus": 8,
-                              "reserved_memory_mb": 0, "memory_mb": 4096, "paused": False,
-                              **(resources or {})},
+        "/system/resources": {
+            "running": 0,
+            "pending": 0,
+            "reserved_cpus": 0,
+            "cpus": 8,
+            "reserved_memory_mb": 0,
+            "memory_mb": 4096,
+            "paused": False,
+            **(resources or {}),
+        },
         "/admin/jobs": list(jobs),
         "/admin/users": USERS,
         "/admin/devices": [
@@ -48,7 +55,9 @@ def show_users(dashboard, monkeypatch, jobs=(), resources=None):
         ],
     }
     monkeypatch.setattr(dashboard.client, "request", lambda method, path, **kwargs: replies[path])
-    monkeypatch.setattr(dashboard, "task", lambda call, on_ok=None, **kwargs: on_ok and on_ok(call()))
+    monkeypatch.setattr(
+        dashboard, "task", lambda call, on_ok=None, **kwargs: on_ok and on_ok(call())
+    )
     dashboard.refresh()
 
 
@@ -79,8 +88,12 @@ def test_own_account_actions_are_blocked_and_labels_follow_the_row(dashboard, mo
     show_users(dashboard, monkeypatch)
     select_user(dashboard, "admin")
     dashboard._update_account_actions()
-    for item in (dashboard.toggle_user_action, dashboard.toggle_role_action,
-                 dashboard.reset_password_action, dashboard.delete_user_action):
+    for item in (
+        dashboard.toggle_user_action,
+        dashboard.toggle_role_action,
+        dashboard.reset_password_action,
+        dashboard.delete_user_action,
+    ):
         assert not item.isEnabled()
     assert dashboard.change_password_action.isEnabled()
     select_user(dashboard, "alice")
@@ -104,13 +117,18 @@ def test_context_menus_offer_the_row_actions(dashboard):
     assert dashboard.force_action in jobs and dashboard.priority_action in jobs
 
 
-@pytest.mark.parametrize("name, method, path, body", [
-    ("alice", "toggle_user", "/admin/users/a/disable", None),
-    ("bob", "toggle_user", "/admin/users/b/enable", None),
-    ("alice", "toggle_role", "/admin/users/a/role", {"role": "admin"}),
-    ("bob", "toggle_role", "/admin/users/b/role", {"role": "user"}),
-])
-def test_toggles_send_the_opposite_of_the_current_state(dashboard, monkeypatch, name, method, path, body):
+@pytest.mark.parametrize(
+    "name, method, path, body",
+    [
+        ("alice", "toggle_user", "/admin/users/a/disable", None),
+        ("bob", "toggle_user", "/admin/users/b/enable", None),
+        ("alice", "toggle_role", "/admin/users/a/role", {"role": "admin"}),
+        ("bob", "toggle_role", "/admin/users/b/role", {"role": "user"}),
+    ],
+)
+def test_toggles_send_the_opposite_of_the_current_state(
+    dashboard, monkeypatch, name, method, path, body
+):
     from PySide6.QtWidgets import QMessageBox
 
     show_users(dashboard, monkeypatch)
@@ -134,9 +152,15 @@ def test_declined_confirmations_make_no_request(dashboard, monkeypatch):
     assert calls == []
 
 
-@pytest.mark.parametrize("typed, accepted, requests", [
-    ("alice", True, 1), ("Alice", True, 0), ("", True, 0), ("alice", False, 0),
-])
+@pytest.mark.parametrize(
+    "typed, accepted, requests",
+    [
+        ("alice", True, 1),
+        ("Alice", True, 0),
+        ("", True, 0),
+        ("alice", False, 0),
+    ],
+)
 def test_delete_needs_the_username_typed_exactly(dashboard, monkeypatch, typed, accepted, requests):
     from PySide6.QtWidgets import QInputDialog
 
@@ -158,9 +182,17 @@ def test_change_password_sends_old_and_new_and_nothing_when_cancelled(dashboard,
     assert calls == []
     monkeypatch.setattr(account, "ask_password", lambda *args, **kwargs: ("old", "new", True))
     dashboard.change_password()
-    assert calls == [("POST", "/me/password", {
-        "current_password": "old", "new_password": "new", "revoke_devices": True,
-    })]
+    assert calls == [
+        (
+            "POST",
+            "/me/password",
+            {
+                "current_password": "old",
+                "new_password": "new",
+                "revoke_devices": True,
+            },
+        )
+    ]
 
 
 def test_password_dialog_needs_a_match_and_a_real_change(dashboard):
@@ -191,7 +223,9 @@ def test_add_user_can_create_an_administrator(dashboard, monkeypatch):
     monkeypatch.setattr(dashboard, "task", lambda call, *args, **kwargs: call())
     monkeypatch.setattr(account, "ask_new_user", lambda parent: ("second", "x", "admin"))
     dashboard.add_user()
-    assert calls == [("POST", "/admin/users", {"username": "second", "password": "x", "role": "admin"})]
+    assert calls == [
+        ("POST", "/admin/users", {"username": "second", "password": "x", "role": "admin"})
+    ]
 
 
 def test_new_user_dialog_defaults_to_an_ordinary_user(dashboard):
@@ -212,9 +246,16 @@ def test_new_user_dialog_defaults_to_an_ordinary_user(dashboard):
 
 
 def test_dashboard_shows_live_usage_apart_from_the_budget(dashboard, monkeypatch):
-    show_users(dashboard, monkeypatch, resources={
-        "cpu_percent": 37.4, "memory_percent": 50.0, "memory_used_mb": 8192, "memory_total_mb": 16384,
-    })
+    show_users(
+        dashboard,
+        monkeypatch,
+        resources={
+            "cpu_percent": 37.4,
+            "memory_percent": 50.0,
+            "memory_used_mb": 8192,
+            "memory_total_mb": 16384,
+        },
+    )
     assert dashboard.metric_values["cpu_usage"].text() == "37%"
     assert dashboard.metric_values["memory_usage"].text() == "8.0 / 16.0 GiB"
     assert dashboard.metric_bars["cpu_usage"].value() == 37
@@ -224,7 +265,9 @@ def test_dashboard_shows_live_usage_apart_from_the_budget(dashboard, monkeypatch
     assert dashboard.metric_values["memory_usage"].text() == "—"
 
 
-def test_budget_can_be_set_to_this_pc_and_a_new_server_starts_there(dashboard, tmp_path, monkeypatch):
+def test_budget_can_be_set_to_this_pc_and_a_new_server_starts_there(
+    dashboard, tmp_path, monkeypatch
+):
     from job_server import settings as settings_module
     from job_server.ui import dashboard as dashboard_module
     from job_server.ui.dashboard import Dashboard
@@ -259,13 +302,22 @@ def test_stuck_job_is_flagged_and_can_be_marked_lost(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN
     from PySide6.QtWidgets import QMessageBox
 
-    job = {"id": "j", "owner_id": "a", "spec": {"name": "n"}, "state": "RUNNING",
-           "display_state": "RUNNING", "reason": "NEEDS_RECHECK: supervisor identity missing"}
+    job = {
+        "id": "j",
+        "owner_id": "a",
+        "spec": {"name": "n"},
+        "state": "RUNNING",
+        "display_state": "RUNNING",
+        "reason": "NEEDS_RECHECK: supervisor identity missing",
+    }
     show_users(dashboard, monkeypatch, jobs=[job])
     assert dashboard.jobs.item(0, JOB_COLUMN["State"]).text() == "RUNNING · needs recheck"
     dashboard.jobs.setCurrentCell(0, 0)
     dashboard._update_job_actions()
-    assert dashboard.lost_action.isEnabled() and dashboard.lost_action in dashboard._context_actions(dashboard.jobs)
+    assert (
+        dashboard.lost_action.isEnabled()
+        and dashboard.lost_action in dashboard._context_actions(dashboard.jobs)
+    )
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: None)
     calls = record_requests(dashboard, monkeypatch)
@@ -296,10 +348,14 @@ def test_cpu_reading_does_not_depend_on_the_request_thread(monkeypatch):
 def test_job_filter_hides_rows_by_text_and_state(dashboard):
     from job_server.ui.dashboard import Sortable
 
-    dashboard.fill(dashboard.jobs, [
-        (Sortable("2", 2), "opt", "alice", "RUNNING", 0),
-        (Sortable("1", 1), "freq", "bob", "FAILED", 0),
-    ], ["id-1", "id-2"])
+    dashboard.fill(
+        dashboard.jobs,
+        [
+            (Sortable("2", 2), "opt", "alice", "RUNNING", 0),
+            (Sortable("1", 1), "freq", "bob", "FAILED", 0),
+        ],
+        ["id-1", "id-2"],
+    )
     # The list opens on what is still to happen: finished and failed jobs hidden.
     assert dashboard.job_filter.currentText() == "Running and waiting"
     dashboard._apply_job_filter()
@@ -331,13 +387,17 @@ def test_job_folder_opens_the_real_folder_only(dashboard, monkeypatch):
     folder.mkdir(parents=True)
     assert dashboard._job_folder(job) == folder
     opened = []
-    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()) or True)
+    monkeypatch.setattr(
+        QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()) or True
+    )
     monkeypatch.setattr(dashboard, "task", lambda call, on_ok, **kwargs: on_ok(call()))
     dashboard.open_job_folder(job)
     assert opened == [folder.as_posix()]
 
 
-@pytest.mark.parametrize("identifier", ["../../etc", "not-a-uuid", "4C743D16-7F22-4E63-AFDA-341684E59F56"])
+@pytest.mark.parametrize(
+    "identifier", ["../../etc", "not-a-uuid", "4C743D16-7F22-4E63-AFDA-341684E59F56"]
+)
 def test_job_folder_rejects_anything_but_a_job_id(dashboard, identifier):
     jobs_database(dashboard, str(uuid.uuid4()))
     with pytest.raises(ValueError):
@@ -357,7 +417,9 @@ def test_revoked_key_is_replaced_only_after_a_new_device_is_accepted(dashboard, 
     key = dashboard.client.key_path
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text("old key")
-    monkeypatch.setattr(dashboard, "task", lambda call, on_ok=None, **kwargs: on_ok and on_ok(call()))
+    monkeypatch.setattr(
+        dashboard, "task", lambda call, on_ok=None, **kwargs: on_ok and on_ok(call())
+    )
     monkeypatch.setattr(dashboard, "require_own_daemon", lambda: None)
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: None)
@@ -387,8 +449,13 @@ def test_revoked_key_is_replaced_only_after_a_new_device_is_accepted(dashboard, 
 
 
 def test_cpu_dial_is_red_at_every_core_and_purple_past_it(dashboard, monkeypatch):
-    usage = {"memory_percent": 50.0, "memory_used_mb": 8192, "memory_total_mb": 16384,
-             "cpu_cores": 8, "cpu_threads": 12}
+    usage = {
+        "memory_percent": 50.0,
+        "memory_used_mb": 8192,
+        "memory_total_mb": 16384,
+        "cpu_cores": 8,
+        "cpu_threads": 12,
+    }
 
     def color(cpu, **extra):
         show_users(dashboard, monkeypatch, resources={**usage, "cpu_percent": cpu, **extra})
@@ -396,7 +463,10 @@ def test_cpu_dial_is_red_at_every_core_and_purple_past_it(dashboard, monkeypatch
 
     # 8 of 12 threads (66.7%) is every core busy: the colours follow the cores.
     assert color(40.0) == "#2e7d32"
-    assert dashboard.metric_trends["cpu_usage"].marker == (pytest.approx(100 * 8 / 12), "Phys. cores")
+    assert dashboard.metric_trends["cpu_usage"].marker == (
+        pytest.approx(100 * 8 / 12),
+        "Phys. cores",
+    )
     assert dashboard.metric_bars["cpu_usage"].mark == pytest.approx(100 * 8 / 12)
     assert color(50.0) == "#e08600"
     assert color(62.0) == "#c62828"

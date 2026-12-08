@@ -13,7 +13,9 @@ def dashboard(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = tmp_path / "settings.json"
     Settings(
-        data_dir=str(tmp_path), cpus=8, memory_mb=16384,
+        data_dir=str(tmp_path),
+        cpus=8,
+        memory_mb=16384,
         description="GPU workstation in Lab 3",
     ).save(config)
     dialog = Dashboard(config=config)

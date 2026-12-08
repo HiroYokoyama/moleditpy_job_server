@@ -11,6 +11,18 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 SPANS = ((5 * 60, "5 min"), (15 * 60, "15 min"), (60 * 60, "1 h"), (6 * 60 * 60, "6 h"))
 DEFAULT_SPAN = SPANS[1]
 TREND_LIGHT, TREND_DARK = "#2a78d6", "#3987e5"
+#: One colour per line where a trend has several, such as one per GPU. The
+#: first is the single-line colour, so GPU 0 reads like every other trend.
+SERIES_COLORS = (
+    "#2a78d6",
+    "#e8710a",
+    "#12a4a4",
+    "#8e44ad",
+    "#c62828",
+    "#6d8b1e",
+    "#d4a017",
+    "#5c6bc0",
+)
 
 
 def _dark(widget):
@@ -87,7 +99,9 @@ class Gauge(QWidget):
         font.setPointSizeF(max(7.0, font.pointSizeF()))
         painter.setFont(font)
         painter.setPen(_ink(self, 0.9 if self._known else 0.45))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{self._value}%" if self._known else "—")
+        painter.drawText(
+            rect, Qt.AlignmentFlag.AlignCenter, f"{self._value}%" if self._known else "—"
+        )
 
 
 def round_top(largest):
@@ -113,6 +127,9 @@ class Trend(QWidget):
         self.span, self.span_label = DEFAULT_SPAN
         self.gap = 30.0
         self.marker = None
+        #: Extra lines drawn instead of the single one: a list of sample lists.
+        self.series = None
+        self.series_label = "GPU"
         self._hover = None
         self.setMouseTracking(True)
         self.setMinimumHeight(76)
@@ -127,6 +144,15 @@ class Trend(QWidget):
         self._hover = None
         self.update()
 
+    def set_series(self, series, gap=None):
+        """Several lines at once, one colour each and no fill, such as one per GPU.
+        The first also drives the pointer read-out, which names every line."""
+        self.series = [
+            [(when, None if value is None else float(value)) for when, value in samples]
+            for samples in series
+        ]
+        self.set_samples(self.series[0] if self.series else [], gap)
+
     def set_marker(self, value, label=""):
         """A dotted line at ``value`` with a small label, or none when ``value`` is None."""
         marker = None if value is None else (float(value), label)
@@ -139,9 +165,13 @@ class Trend(QWidget):
         self._hover = None
         self.update()
 
-    def _visible(self):
+    def _visible(self, samples=None):
         horizon = self.clock() - self.span
-        return [(when, value) for when, value in self.samples if when >= horizon]
+        return [
+            (when, value)
+            for when, value in (self.samples if samples is None else samples)
+            if when >= horizon
+        ]
 
     def _scale(self):
         values = [value for _, value in self._visible() if value is not None]
@@ -166,21 +196,29 @@ class Trend(QWidget):
         """The line's own height, above the small time axis."""
         return self.height() - QFontMetricsF(self._axis_font()).height() - 3
 
-    def _points(self):
+    def _points(self, samples=None):
         """(time, value, point) per sample; a None point where the line must break."""
         now, top = self.clock(), self._scale()
         ceiling = self._ceiling()
         width, height = self.width() - 2, self._plot_height() - ceiling - 2
         points, previous = [], None
-        for when, value in self._visible():
+        for when, value in self._visible(samples):
             # The server samples every few seconds; a longer silence is time it was not running.
             if previous is not None and when - previous > self.gap:
                 points.append((previous, None, None))
             previous = when
-            points.append((when, value, None if value is None else QPointF(
-                1 + width * (1 - (now - when) / self.span),
-                ceiling + height * (1 - min(value, top) / top),
-            )))
+            points.append(
+                (
+                    when,
+                    value,
+                    None
+                    if value is None
+                    else QPointF(
+                        1 + width * (1 - (now - when) / self.span),
+                        ceiling + height * (1 - min(value, top) / top),
+                    ),
+                )
+            )
         return points
 
     def paintEvent(self, _event):
@@ -196,9 +234,41 @@ class Trend(QWidget):
         painter.setFont(self._axis_font())
         painter.setPen(_ink(self, 0.55))
         axis = QRectF(0, self._plot_height(), self.width(), self.height() - self._plot_height())
-        painter.drawText(axis, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, f"{self.span_label} ago")
+        painter.drawText(
+            axis,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+            f"{self.span_label} ago",
+        )
         painter.drawText(axis, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, "now")
         color = QColor(TREND_DARK if _dark(self) else TREND_LIGHT)
+        if self.series is not None:
+            # Several lines and no fill: overlapping areas would hide each other.
+            for index, samples in enumerate(self.series):
+                line, started = QPainterPath(), False
+                for _when, _value, point in self._points(samples):
+                    if point is None:
+                        started = False
+                    elif started:
+                        line.lineTo(point)
+                    else:
+                        line.moveTo(point)
+                        started = True
+                painter.setPen(
+                    QPen(
+                        QColor(SERIES_COLORS[index % len(SERIES_COLORS)]),
+                        2,
+                        Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin,
+                    )
+                )
+                painter.drawPath(line)
+            self._paint_labels(painter)
+            if self._hover is not None:
+                x = self._hover[2].x()
+                painter.setPen(QPen(_ink(self, 0.35), 1))
+                painter.drawLine(QPointF(x, 0), QPointF(x, self._plot_height()))
+            return
         path, started = QPainterPath(), False
         for _when, _value, point in self._points():
             if point is None:
@@ -223,8 +293,11 @@ class Trend(QWidget):
                 area.lineTo(QPointF(run[-1].x(), base))
                 painter.fillPath(area, shade)
             run = []
-        painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                            Qt.PenJoinStyle.RoundJoin))
+        painter.setPen(
+            QPen(
+                color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin
+            )
+        )
         painter.drawPath(path)
         if self.marker is not None:
             # A dotted line at a level worth knowing, such as where every core is busy.
@@ -237,13 +310,12 @@ class Trend(QWidget):
             if text:
                 height = QFontMetricsF(painter.font()).height()
                 painter.setPen(_ink(self, 0.55))
-                painter.drawText(QRectF(0, y - height - 1, self.width(), height),
-                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, text)
-        # What the top line stands for, just above its right end.
-        height = QFontMetricsF(painter.font()).height()
-        corner = QRectF(0, self._ceiling() - height - 1, self.width(), height)
-        painter.setPen(_ink(self, 0.55))
-        painter.drawText(corner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, self.top_label())
+                painter.drawText(
+                    QRectF(0, y - height - 1, self.width(), height),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+                    text,
+                )
+        self._paint_labels(painter)
         if self._hover is not None:
             _when, _value, point = self._hover
             painter.setPen(QPen(_ink(self, 0.35), 1))
@@ -252,7 +324,26 @@ class Trend(QWidget):
             painter.setBrush(color)
             painter.drawEllipse(point, 4, 4)
 
+    def _paint_labels(self, painter):
+        # What the top line stands for, just above its right end.
+        height = QFontMetricsF(painter.font()).height()
+        corner = QRectF(0, self._ceiling() - height - 1, self.width(), height)
+        painter.setPen(_ink(self, 0.55))
+        painter.drawText(
+            corner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, self.top_label()
+        )
+
     def describe(self, when, value):
+        if self.series is not None:
+            stamp = time.strftime("%H:%M:%S", time.localtime(when))
+            values = []
+            for index, samples in enumerate(self.series):
+                at = dict(samples).get(when)
+                values.append(
+                    f"{self.series_label} {index} "
+                    + ("—" if at is None else f"{at:.0f}{self.unit}")
+                )
+            return f"{stamp} — " + " · ".join(values)
         stamp = time.strftime("%H:%M:%S", time.localtime(when))
         amount = f"{value:.0f}" if self.unit == "%" or value == int(value) else f"{value:.1f}"
         return f"{stamp} — {amount}{self.unit}"
@@ -261,7 +352,8 @@ class Trend(QWidget):
         x = event.position().x()
         nearest = min(
             ((when, value, point) for when, value, point in self._points() if point is not None),
-            key=lambda sample: abs(sample[2].x() - x), default=None,
+            key=lambda sample: abs(sample[2].x() - x),
+            default=None,
         )
         # Only a sample close to the pointer is described: across a gap there is nothing to read.
         if nearest is None or abs(nearest[2].x() - x) > 12:
@@ -269,7 +361,9 @@ class Trend(QWidget):
             QToolTip.hideText()
         else:
             self._hover = nearest
-            QToolTip.showText(event.globalPosition().toPoint(), self.describe(nearest[0], nearest[1]), self)
+            QToolTip.showText(
+                event.globalPosition().toPoint(), self.describe(nearest[0], nearest[1]), self
+            )
         self.update()
 
     def leaveEvent(self, event):
@@ -284,4 +378,3 @@ def percent(used, budget):
         return max(0.0, min(100.0, 100.0 * used / budget))
     except (TypeError, ZeroDivisionError):
         return None
-

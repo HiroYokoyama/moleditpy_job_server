@@ -48,7 +48,9 @@ def test_a_note_of_the_largest_size_is_accepted(client, alice):
 
 def test_the_owner_can_change_the_note_and_it_is_recorded(client, alice):
     job_id = pending(client, alice, note="first guess")
-    response = client.post(f"{API}/jobs/{job_id}/note", json={"note": "revised"}, headers=alice["headers"])
+    response = client.post(
+        f"{API}/jobs/{job_id}/note", json={"note": "revised"}, headers=alice["headers"]
+    )
     assert response.status_code == 200, response.text
     assert response.json()["spec"]["note"] == "revised"
     assert job(client, alice, job_id)["spec"]["note"] == "revised"
@@ -61,7 +63,9 @@ def test_the_owner_can_change_the_note_and_it_is_recorded(client, alice):
 def test_an_administrator_can_change_anyones_note(client, alice):
     admin = enroll(client, "note-admin", "admin")
     job_id = pending(client, alice)
-    response = client.post(f"{API}/jobs/{job_id}/note", json={"note": "checked"}, headers=admin["headers"])
+    response = client.post(
+        f"{API}/jobs/{job_id}/note", json={"note": "checked"}, headers=admin["headers"]
+    )
     assert response.status_code == 200, response.text
     assert job(client, alice, job_id)["spec"]["note"] == "checked"
 
@@ -70,7 +74,9 @@ def test_a_finished_job_can_still_be_annotated(client, alice):
     job_id = pending(client, alice)
     with client.app.state.db.transaction() as connection:
         connection.execute("UPDATE jobs SET state='DONE' WHERE id=?", (job_id,))
-    response = client.post(f"{API}/jobs/{job_id}/note", json={"note": "ok"}, headers=alice["headers"])
+    response = client.post(
+        f"{API}/jobs/{job_id}/note", json={"note": "ok"}, headers=alice["headers"]
+    )
     assert response.status_code == 200, response.text
 
 
@@ -79,7 +85,9 @@ def test_everyone_sees_the_note_in_the_shared_queue_but_only_the_owner_changes_i
     job_id = pending(client, alice, note="shared note")
     waiting = client.get(f"{API}/queue", headers=bob["headers"]).json()["waiting"]
     assert [(entry["note"], entry["job_id"]) for entry in waiting] == [("shared note", None)]
-    response = client.post(f"{API}/jobs/{job_id}/note", json={"note": "bob"}, headers=bob["headers"])
+    response = client.post(
+        f"{API}/jobs/{job_id}/note", json={"note": "bob"}, headers=bob["headers"]
+    )
     assert response.status_code == 404
     assert job(client, alice, job_id)["spec"]["note"] == "shared note"
 

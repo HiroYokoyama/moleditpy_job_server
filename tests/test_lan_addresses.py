@@ -287,9 +287,7 @@ def test_a_client_verifies_the_local_name_through_the_constrained_ca(tmp_path):
     settings = https(tmp_path, lan_hostname="your-pc.local")
     material = ensure_certificates(settings)
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server_context.load_cert_chain(
-        material["certfile"], material["keyfile"], material["password"]
-    )
+    server_context.load_cert_chain(material["certfile"], material["keyfile"], material["password"])
     client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     client_context.load_verify_locations(str(ca_path(settings)))
     with socket.socket() as listener:
