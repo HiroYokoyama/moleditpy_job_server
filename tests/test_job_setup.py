@@ -52,7 +52,9 @@ def test_no_setup_lines_leave_the_script_unchanged(tmp_path, windows):
 def test_setup_lines_reach_a_real_job_and_stay_out_of_its_public_view(tmp_path):
     windows = os.name == "nt"
     setup = "$env:JOB_SETUP = 'example'" if windows else "export JOB_SETUP=example"
-    command = "$env:JOB_SETUP | Set-Content result.txt" if windows else 'echo "$JOB_SETUP" > result.txt'
+    command = (
+        "$env:JOB_SETUP | Set-Content result.txt" if windows else 'echo "$JOB_SETUP" > result.txt'
+    )
     settings = Settings(
         data_dir=str(tmp_path / "data"), cpus=2, memory_mb=1024, job_setup_commands=[setup]
     )

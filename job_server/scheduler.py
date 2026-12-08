@@ -103,7 +103,14 @@ class Scheduler:
                     continue
                 if result["reason"] == "termination_needs_recheck":
                     # done.json carries the supervisor's identity even before worker.json is read.
-                    supervised = {**job, **{key: result[key] for key in ("pid", "process_started") if result.get(key)}}
+                    supervised = {
+                        **job,
+                        **{
+                            key: result[key]
+                            for key in ("pid", "process_started")
+                            if result.get(key)
+                        },
+                    }
                     if self.stopped_with_supervisor(supervised):
                         self._release(job, "stopped_with_supervisor")
                     else:
@@ -223,8 +230,15 @@ class Scheduler:
             return False
         try:
             wsl.run(
-                self.settings, "/usr/bin/env", "LC_ALL=C", "/bin/kill", "-0", "--", f"-{pgid}",
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                self.settings,
+                "/usr/bin/env",
+                "LC_ALL=C",
+                "/bin/kill",
+                "-0",
+                "--",
+                f"-{pgid}",
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
             )
         except subprocess.CalledProcessError as error:
             # kill exits 1 for both "no such process" and "not permitted"; wsl.exe
@@ -262,9 +276,16 @@ class Scheduler:
                    WHERE j.state='PENDING' AND j.force_run=1
                    AND (u.id IS NULL OR u.enabled<>1 OR u.role<>'admin')"""
             ).fetchall():
-                c.execute("UPDATE jobs SET force_run=0,force_actor=NULL WHERE id=?", (revoked["id"],))
-                self.db.event(c, "job_force_run_revoked", job_id=revoked["id"],
-                              requested_by=revoked["force_actor"], reason="administrator_unavailable")
+                c.execute(
+                    "UPDATE jobs SET force_run=0,force_actor=NULL WHERE id=?", (revoked["id"],)
+                )
+                self.db.event(
+                    c,
+                    "job_force_run_revoked",
+                    job_id=revoked["id"],
+                    requested_by=revoked["force_actor"],
+                    reason="administrator_unavailable",
+                )
             paused = self.db.metadata("paused") == "true"
             running = self.db.rows("SELECT * FROM jobs WHERE state='RUNNING'")
             used_cpu = sum(json.loads(j["spec"])["resources"]["cpus_per_task"] for j in running)
@@ -294,8 +315,14 @@ class Scheduler:
                 # A request for nothing always fits, even when a forced job has
                 # already taken the budget past its limit.
                 if not forced and (
-                    (resources["cpus_per_task"] and used_cpu + resources["cpus_per_task"] > self.settings.cpus)
-                    or (resources["memory_mb"] and used_memory + resources["memory_mb"] > self.settings.memory_mb)
+                    (
+                        resources["cpus_per_task"]
+                        and used_cpu + resources["cpus_per_task"] > self.settings.cpus
+                    )
+                    or (
+                        resources["memory_mb"]
+                        and used_memory + resources["memory_mb"] > self.settings.memory_mb
+                    )
                 ):
                     continue
                 devices = gpus.allocate(
@@ -311,15 +338,19 @@ class Scheduler:
                 control = self.settings.root / "control" / job["id"]
                 control.mkdir(exist_ok=True, mode=0o700)
                 self.settings.save(control / "settings.json")
-                atomic_json(
-                    control / "request.json", {"spec": spec, "work_root": job["work_root"]}
-                )
+                atomic_json(control / "request.json", {"spec": spec, "work_root": job["work_root"]})
                 c.execute(
                     "UPDATE jobs SET state='RUNNING',started_at=?,force_run=0,force_actor=NULL WHERE id=? AND state='PENDING'",
                     (time.time(), job["id"]),
                 )
-                self.db.event(c, "dispatch_claimed", actor=job["force_actor"] if forced else None,
-                              job_id=job["id"], forced=forced, priority=job["priority"])
+                self.db.event(
+                    c,
+                    "dispatch_claimed",
+                    actor=job["force_actor"] if forced else None,
+                    job_id=job["id"],
+                    forced=forced,
+                    priority=job["priority"],
+                )
                 claimed = job
                 break
             else:
@@ -425,9 +456,12 @@ def host_usage():
             }
         except (OSError, psutil.Error):
             reading = {
-                "cpu_percent": None, "memory_percent": None,
-                "memory_used_mb": None, "memory_total_mb": None,
-                "cpu_threads": None, "cpu_cores": None,
+                "cpu_percent": None,
+                "memory_percent": None,
+                "memory_used_mb": None,
+                "memory_total_mb": None,
+                "cpu_threads": None,
+                "cpu_cores": None,
             }
         _usage = (time.monotonic(), reading)
         return reading

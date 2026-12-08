@@ -20,9 +20,12 @@ def test_initial_admin_can_be_created_while_daemon_owns_lock(client):
             Auth(db, settings).create_initial_admin("second", "synthetic-password")
     finally:
         db.close()
-    assert client.post(
-        "/api/v1/auth/login", json={"username": "admin", "password": "synthetic-password"}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": "synthetic-password"}
+        ).status_code
+        == 200
+    )
     assert client.get("/api/v1/health").status_code == 200
 
 
@@ -59,9 +62,12 @@ def test_cli_bootstrap_works_while_daemon_is_running(client, monkeypatch, passwo
     monkeypatch.setattr("builtins.input", lambda prompt: "admin")
     monkeypatch.setattr("getpass.getpass", lambda prompt: password)
     assert main() == 0
-    assert client.post(
-        "/api/v1/auth/login", json={"username": "admin", "password": password}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": password}
+        ).status_code
+        == 200
+    )
 
 
 def test_missing_device_file_has_actionable_message(tmp_path):

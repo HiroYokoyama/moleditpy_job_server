@@ -14,4 +14,6 @@ def test_plugin_core_packaging_needs_only_standard_library(tmp_path, monkeypatch
 
     for name in ("LICENSE", "COPYING", "LICENSING.md"):
         assert (target / name).read_bytes() == (source / name).read_bytes()
-    assert (target / "UPSTREAM_LICENSE").read_bytes() == (source / "upstream/job_manager/LICENSE").read_bytes()
+    assert (target / "UPSTREAM_LICENSE").read_bytes() == (
+        source / "upstream/job_manager/LICENSE"
+    ).read_bytes()

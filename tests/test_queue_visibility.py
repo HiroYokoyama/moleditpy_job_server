@@ -42,18 +42,34 @@ def test_the_queue_names_owners_and_jobs_but_keeps_details_private(client, alice
     assert listed["running"] == [] and listed["paused"] is False
     first, second = listed["waiting"]
     assert (first["position"], first["owner"], first["name"], first["mine"]) == (
-        1, "alice", "my calculation", True
+        1,
+        "alice",
+        "my calculation",
+        True,
     )
     assert first["job_id"] == mine
     assert (second["position"], second["owner"], second["name"], second["mine"]) == (
-        2, "bob", "bobs calculation", False
+        2,
+        "bob",
+        "bobs calculation",
+        False,
     )
     # Another user's job ID, command and files are not part of the listing.
     assert second["job_id"] is None
     assert "secret-program" not in str(listed)
     assert set(second) == {
-        "job_id", "name", "note", "owner", "mine", "cpus", "memory_mb", "gpus", "priority",
-        "position", "display_state", "force_run",
+        "job_id",
+        "name",
+        "note",
+        "owner",
+        "mine",
+        "cpus",
+        "memory_mb",
+        "gpus",
+        "priority",
+        "position",
+        "display_state",
+        "force_run",
     }
 
 

@@ -27,9 +27,12 @@ def test_delete_user_removes_access_and_frees_the_name_but_keeps_jobs(client, ad
     assert response.status_code == 200 and response.json()["jobs_kept"] == 1
     assert client.get("/api/v1/me", headers=session).status_code == 401
     assert device_token(client, alice).status_code == 401
-    assert client.post(
-        "/api/v1/auth/web-login", json={"username": "alice", "password": PASSWORD}
-    ).status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/web-login", json={"username": "alice", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
     assert db.rows("SELECT * FROM devices WHERE user_id=?", (alice["user"]["id"],)) == []
     listed = client.get("/api/v1/admin/users", headers=admin["headers"]).json()
     assert [user["username"] for user in listed] == ["admin"]
@@ -40,9 +43,14 @@ def test_delete_user_removes_access_and_frees_the_name_but_keeps_jobs(client, ad
     assert client.get(f"/api/v1/jobs/{job}", headers=fresh).status_code == 404
 
 
-@pytest.mark.parametrize("action, body", [
-    ("/enable", {}), ("/password", {"new_password": "revive"}), ("/role", {"role": "admin"}),
-])
+@pytest.mark.parametrize(
+    "action, body",
+    [
+        ("/enable", {}),
+        ("/password", {"new_password": "revive"}),
+        ("/role", {"role": "admin"}),
+    ],
+)
 def test_a_deleted_account_cannot_be_brought_back(client, admin, alice, action, body):
     target = f"/api/v1/admin/users/{alice['user']['id']}"
     assert client.delete(target, headers=admin["headers"]).status_code == 200
@@ -73,7 +81,10 @@ def test_only_an_admin_can_release_a_stuck_job_and_it_frees_the_reservation(clie
 
 
 def test_a_healthy_or_still_supervised_job_cannot_be_marked_lost(client, admin, alice, monkeypatch):
-    assert client.post(stuck_job(client, alice, reason=""), headers=admin["headers"]).status_code == 409
+    assert (
+        client.post(stuck_job(client, alice, reason=""), headers=admin["headers"]).status_code
+        == 409
+    )
     monkeypatch.setattr(client.app.state.scheduler, "supervisor_alive", lambda job: True)
     assert client.post(stuck_job(client, alice), headers=admin["headers"]).status_code == 409
 
@@ -87,9 +98,12 @@ def test_supervisor_check_rejects_a_reused_pid_and_never_guesses():
 
 
 def test_admin_cannot_delete_themselves(client, admin):
-    assert client.delete(
-        f"/api/v1/admin/users/{admin['user']['id']}", headers=admin["headers"]
-    ).status_code == 409
+    assert (
+        client.delete(
+            f"/api/v1/admin/users/{admin['user']['id']}", headers=admin["headers"]
+        ).status_code
+        == 409
+    )
 
 
 def test_deleting_records_who_without_a_password(client, admin, alice):

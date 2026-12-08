@@ -17,11 +17,22 @@ def test_hints_name_the_pip_command_by_default():
     assert cli._program() == "moleditpy-job-server"
 
 
-def test_hints_name_moleditpy_when_it_runs_the_plugin(from_moleditpy, tmp_path, monkeypatch, capsys):
+def test_hints_name_moleditpy_when_it_runs_the_plugin(
+    from_moleditpy, tmp_path, monkeypatch, capsys
+):
     config = tmp_path / "settings.json"
-    monkeypatch.setattr(sys, "argv", [
-        "__main__.py", "init", "--config", str(config), "--data-dir", str(tmp_path / "data"),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "__main__.py",
+            "init",
+            "--config",
+            str(config),
+            "--data-dir",
+            str(tmp_path / "data"),
+        ],
+    )
     assert cli.main() == 0
     assert f'moleditpy -r job_server create-admin --config "{config}"' in capsys.readouterr().out
 

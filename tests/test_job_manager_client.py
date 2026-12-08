@@ -13,7 +13,11 @@ import uvicorn
 from job_server.api import create_app
 from job_server.settings import Settings
 
-MANAGER = Path(os.environ.get("JOB_MANAGER_SOURCE", Path(__file__).resolve().parents[2] / "moleditpy_job_manager"))
+MANAGER = Path(
+    os.environ.get(
+        "JOB_MANAGER_SOURCE", Path(__file__).resolve().parents[2] / "moleditpy_job_manager"
+    )
+)
 
 
 def test_existing_manager_checkout_is_preserved(tmp_path, monkeypatch):
@@ -54,12 +58,17 @@ def test_real_manager_browses_and_downloads_job_folders(manager_types, live_serv
     if not hasattr(Backend, "list_path"):
         pytest.skip("Folder browsing requires Job Manager 3.9.4 or newer")
     url, app = live_server
-    host = HostProfile(backend="job_server", server_url=url,
-                       server_key_path=str(tmp_path / "browser-device.key"))
+    host = HostProfile(
+        backend="job_server", server_url=url, server_key_path=str(tmp_path / "browser-device.key")
+    )
     backend = Backend(host)
     backend.client.enroll("example-client", "synthetic-client-password-123")
-    created = backend.client.request("POST", "/jobs", {"command": "echo synthetic"},
-                                     headers={"Idempotency-Key": str(uuid.uuid4())})
+    created = backend.client.request(
+        "POST",
+        "/jobs",
+        {"command": "echo synthetic"},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
     identifier = created["id"]
     backend.client.request("POST", f"/jobs/{identifier}/commit")
     work = app.state.jobs.directory(identifier)
@@ -126,7 +135,9 @@ def wait_state(backend, job, expected, timeout=None, diagnostics=None):
 def worker_diagnostics(app, job_id):
     """Only synthetic test job state/logs, never device keys or credentials."""
     root = app.state.settings.root
-    result = {"job": app.state.db.one("SELECT state,reason,exit_code,pid FROM jobs WHERE id=?", (job_id,))}
+    result = {
+        "job": app.state.db.one("SELECT state,reason,exit_code,pid FROM jobs WHERE id=?", (job_id,))
+    }
     for name in ["worker.json", "result.json"]:
         path = root / "control" / job_id / name
         if path.exists():
@@ -169,8 +180,15 @@ def test_real_manager_enrollment_execution_logs_and_verified_results(
     backend.submit(
         Preset(command_template=command, memory="512M", fetch_globs=["*.out"]), job, [str(source)]
     )
-    assert wait_state(backend, job, {"DONE", "FAILED", "LOST"},
-                      diagnostics=lambda: worker_diagnostics(live_server[1], job.server_job_id)) == "DONE"
+    assert (
+        wait_state(
+            backend,
+            job,
+            {"DONE", "FAILED", "LOST"},
+            diagnostics=lambda: worker_diagnostics(live_server[1], job.server_job_id),
+        )
+        == "DONE"
+    )
     assert job.rc == 0
     assert "manager-client-ok" in backend.tail(job)
     assert "manager-client-ok" in backend.tail_file(job, "job.log")
@@ -219,7 +237,8 @@ def test_real_manager_upload_quoting_and_retry_execute_only_once(
     source.write_text("uploaded-input-ok\n")
     command = (
         "Get-Content -LiteralPath {input} | Set-Content result.out -Encoding ascii"
-        if os.name == "nt" else "cat {input} > result.out"
+        if os.name == "nt"
+        else "cat {input} > result.out"
     )
     preset = Preset(command_template=command, memory="512M", fetch_globs=["*.out"])
     job = Job(name="retry-upload", scheduler=host.scheduler)
@@ -244,7 +263,9 @@ def test_real_manager_dependency_success_failure_and_chain_any(
     backend.submit(Preset(command_template=f"exit {exit_code}", memory="512M"), first, [])
     second = Job(name="dependent", scheduler=host.scheduler, chain_any=chain_any)
     backend.submit(
-        Preset(command_template="echo dependent", memory="512M"), second, [],
+        Preset(command_template="echo dependent", memory="512M"),
+        second,
+        [],
         after_id=first.server_job_id,
     )
     expected = "DONE" if exit_code == 0 else "FAILED"

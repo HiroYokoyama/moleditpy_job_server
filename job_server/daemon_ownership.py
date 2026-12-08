@@ -51,9 +51,7 @@ def daemon_processes(root):
                 continue
             if os.name == "nt":
                 owner = owner.casefold()
-            if owner == account and _serves_root(
-                process.info["cmdline"] or [], root, process.cwd
-            ):
+            if owner == account and _serves_root(process.info["cmdline"] or [], root, process.cwd):
                 found.append(process)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue

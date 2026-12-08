@@ -38,7 +38,9 @@ async def run_listeners(app, servers, groups):
             raise RuntimeError("A server listener failed to start") from exc
 
     async with app.router.lifespan_context(app):
-        tasks = [asyncio.create_task(run(server, streams)) for server, streams in zip(servers, groups)]
+        tasks = [
+            asyncio.create_task(run(server, streams)) for server, streams in zip(servers, groups)
+        ]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -56,11 +58,20 @@ def run_https(app, config, settings, http_streams):
     material = ensure_certificates(settings)
     config.lifespan = "off"
     secure = uvicorn.Config(
-        app, host=settings.lan_bind_address, port=settings.tls_port, lifespan="off",
-        proxy_headers=False, access_log=False, limit_concurrency=settings.max_connections,
-        timeout_keep_alive=5, timeout_graceful_shutdown=10, log_config=log_config(),
-        ssl_certfile=material["certfile"], ssl_keyfile=material["keyfile"],
-        ssl_keyfile_password=material["password"], ssl_version=ssl.PROTOCOL_TLS_SERVER,
+        app,
+        host=settings.lan_bind_address,
+        port=settings.tls_port,
+        lifespan="off",
+        proxy_headers=False,
+        access_log=False,
+        limit_concurrency=settings.max_connections,
+        timeout_keep_alive=5,
+        timeout_graceful_shutdown=10,
+        log_config=log_config(),
+        ssl_certfile=material["certfile"],
+        ssl_keyfile=material["keyfile"],
+        ssl_keyfile_password=material["password"],
+        ssl_version=ssl.PROTOCOL_TLS_SERVER,
         ssl_ciphers="ECDHE+AESGCM:ECDHE+CHACHA20",
     )
     secure.load()
@@ -111,7 +122,10 @@ def serve(settings):
     )
     logging.info(
         "Job Server %s starting (pid %d, port %d, data %s)",
-        PLUGIN_VERSION, os.getpid(), settings.port, settings.root,
+        PLUGIN_VERSION,
+        os.getpid(),
+        settings.port,
+        settings.root,
     )
     app = create_app(settings)
     config = uvicorn.Config(

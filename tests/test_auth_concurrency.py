@@ -30,17 +30,25 @@ def test_revocation_blocks_inflight_admin_creation(client, monkeypatch, action):
     monkeypatch.setattr(auth_module, "password_hash", delayed_hash)
     with ThreadPoolExecutor(1) as pool:
         pending = pool.submit(
-            client.post, "/api/v1/admin/users",
-            json={"username": "persistent-admin", "password": "synthetic-password", "role": "admin"},
+            client.post,
+            "/api/v1/admin/users",
+            json={
+                "username": "persistent-admin",
+                "password": "synthetic-password",
+                "role": "admin",
+            },
             headers=admin["headers"],
         )
         try:
             assert started.wait(10)
             route = (
-                f"devices/{admin['device_id']}/revoke" if action == "revoke"
+                f"devices/{admin['device_id']}/revoke"
+                if action == "revoke"
                 else f"users/{admin['user']['id']}/disable"
             )
-            assert client.post("/api/v1/admin/" + route, headers=other["headers"]).status_code == 200
+            assert (
+                client.post("/api/v1/admin/" + route, headers=other["headers"]).status_code == 200
+            )
         finally:
             proceed.set()
         assert pending.result(timeout=10).status_code == 401
@@ -71,7 +79,8 @@ def test_parallel_nonce_replay_issues_one_token(client, alice):
         signing_message(challenge["server_id"], alice["device_id"], challenge["nonce"])
     )
     body = {
-        "device_id": alice["device_id"], "nonce": challenge["nonce"],
+        "device_id": alice["device_id"],
+        "nonce": challenge["nonce"],
         "signature": base64.b64encode(signature).decode(),
     }
     barrier = threading.Barrier(2)
@@ -87,7 +96,8 @@ def test_parallel_nonce_replay_issues_one_token(client, alice):
 def test_forwarded_headers_cannot_bypass_auth_rate_limit(client):
     for index in range(21):
         response = client.post(
-            "/api/v1/auth/challenge", json={"device_id": "unknown"},
+            "/api/v1/auth/challenge",
+            json={"device_id": "unknown"},
             headers={"X-Forwarded-For": f"192.0.2.{index}", "X-Real-IP": f"192.0.2.{index}"},
         )
         assert response.status_code == (401 if index < 20 else 429)
@@ -137,11 +147,13 @@ def test_admin_writes_recheck_revoked_session(client, alice, monkeypatch, operat
     routes = {
         "disable": f"users/{alice['user']['id']}/disable",
         "revoke": f"devices/{alice['device_id']}/revoke",
-        "pause": "queue/pause", "shutdown": "shutdown",
+        "pause": "queue/pause",
+        "shutdown": "shutdown",
     }
     response = client.post(
         "/api/v1/admin/" + routes[operation],
-        json={"paused": True} if operation == "pause" else {}, headers=admin["headers"],
+        json={"paused": True} if operation == "pause" else {},
+        headers=admin["headers"],
     )
     assert response.status_code == 401
     assert client.get("/api/v1/me", headers=alice["headers"]).status_code == 200
@@ -182,7 +194,10 @@ def test_job_writes_recheck_session_after_dependency(client, alice, monkeypatch,
         response = client.post(f"/api/v1/jobs/{job_id}/{operation}", headers=alice["headers"])
     assert response.status_code == 401
     if job_id:
-        assert client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (job_id,))["state"] == "UPLOADING"
+        assert (
+            client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (job_id,))["state"]
+            == "UPLOADING"
+        )
         assert not (client.app.state.jobs.directory(job_id, True) / "input.txt").exists()
     else:
         assert client.app.state.db.rows("SELECT id FROM jobs") == []

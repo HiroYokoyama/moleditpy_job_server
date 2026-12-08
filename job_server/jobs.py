@@ -8,7 +8,15 @@ from pathlib import Path
 
 from .errors import reject
 from .auth import Auth
-from .files import contained, listing, manifest_record, manifest_stamp, open_regular, parse_manifest, sha256
+from .files import (
+    contained,
+    listing,
+    manifest_record,
+    manifest_stamp,
+    open_regular,
+    parse_manifest,
+    sha256,
+)
 
 TERMINAL = {"DONE", "FAILED", "CANCELLED", "LOST"}
 #: The order the dispatcher takes waiting jobs in (force_run DESC, priority
@@ -16,8 +24,7 @@ TERMINAL = {"DONE", "FAILED", "CANCELLED", "LOST"}
 #: all use it, so none can disagree with what actually runs next. Whole literal
 #: statements, not spliced fragments, so a security scan can see they are fixed.
 PENDING_IN_ORDER = (
-    "SELECT * FROM jobs WHERE state='PENDING' "
-    "ORDER BY force_run DESC,priority DESC,created_at,id"
+    "SELECT * FROM jobs WHERE state='PENDING' ORDER BY force_run DESC,priority DESC,created_at,id"
 )
 _RUNNING_LISTING = (
     "SELECT j.*,u.username FROM jobs j LEFT JOIN users u ON u.id=j.owner_id "
@@ -68,7 +75,10 @@ class Jobs:
         # lose earlier results or move a job while it is running.
         job = self.db.one("SELECT work_root,archive_path FROM jobs WHERE id=?", (job_id,))
         return work_directory(
-            self.settings, job["work_root"] if job else "", job_id, staging,
+            self.settings,
+            job["work_root"] if job else "",
+            job_id,
+            staging,
             job["archive_path"] if job else "",
         )
 
@@ -90,8 +100,13 @@ class Jobs:
                    force_run>? OR (force_run=? AND (priority>? OR (priority=? AND (
                        created_at<? OR (created_at=? AND id<?))))))""",
             (
-                job["force_run"], job["force_run"], job["priority"], job["priority"],
-                job["created_at"], job["created_at"], job["id"],
+                job["force_run"],
+                job["force_run"],
+                job["priority"],
+                job["priority"],
+                job["created_at"],
+                job["created_at"],
+                job["id"],
             ),
         )["n"]
 
@@ -126,15 +141,15 @@ class Jobs:
             for row in self.db.rows(_RUNNING_LISTING)
         ]
         waiting = []
-        for position, row in enumerate(
-            self.db.rows(_WAITING_LISTING), 1
-        ):
-            waiting.append({
-                **entry(row),
-                "position": position,
-                "display_state": self.public(row)["display_state"],
-                "force_run": bool(row["force_run"]),
-            })
+        for position, row in enumerate(self.db.rows(_WAITING_LISTING), 1):
+            waiting.append(
+                {
+                    **entry(row),
+                    "position": position,
+                    "display_state": self.public(row)["display_state"],
+                    "force_run": bool(row["force_run"]),
+                }
+            )
         return {
             "paused": self.db.metadata("paused") == "true",
             "running": running,
@@ -147,17 +162,32 @@ class Jobs:
         The number is a server-wide count, the same in every user's list and
         on every page, so "job 42" names one job for everyone sharing the queue.
         """
-        numbers = {
-            row["id"]: row["n"]
-            for row in self.db.rows(_JOB_NUMBERS, (json.dumps([row["id"] for row in rows]),))
-        } if rows else {}
+        numbers = (
+            {
+                row["id"]: row["n"]
+                for row in self.db.rows(_JOB_NUMBERS, (json.dumps([row["id"] for row in rows]),))
+            }
+            if rows
+            else {}
+        )
         return [{**self.public(row), "number": numbers.get(row["id"])} for row in rows]
 
     def public(self, job):
-        result = {k: v for k, v in job.items() if k not in {
-            "work_root", "archive_path", "relocate", "pid", "process_started", "force_actor", "manifest",
-            "record_seq",
-        }}
+        result = {
+            k: v
+            for k, v in job.items()
+            if k
+            not in {
+                "work_root",
+                "archive_path",
+                "relocate",
+                "pid",
+                "process_started",
+                "force_actor",
+                "manifest",
+                "record_seq",
+            }
+        }
         result["force_run"] = bool(result["force_run"])
         result["held"] = bool(result.get("held", 0))
         result["spec"] = json.loads(result["spec"])

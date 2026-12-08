@@ -78,13 +78,15 @@ def test_legacy_primary_and_additional_urls_share_one_field(dashboard):
     reopened.timer.stop()
     try:
         assert reopened.public_urls.toPlainText().splitlines() == [
-            "https://primary.example.org", "https://additional.example.org",
+            "https://primary.example.org",
+            "https://additional.example.org",
         ]
         assert reopened.save_settings()
         saved = Settings.load(dashboard.config)
         assert saved.public_url == ""
         assert saved.public_urls == [
-            "https://primary.example.org", "https://additional.example.org",
+            "https://primary.example.org",
+            "https://additional.example.org",
         ]
     finally:
         reopened.close()
@@ -110,14 +112,20 @@ def test_account_menu_is_available_on_every_tab(dashboard, monkeypatch):
         dashboard.tabs.setCurrentIndex(index)
         assert dashboard.sign_in_action.isEnabled()
     # Every button on the account tab is also in the menu and the right-click menu.
-    for entry in (dashboard.add_user_action, dashboard.delete_user_action, dashboard.reset_password_action):
+    for entry in (
+        dashboard.add_user_action,
+        dashboard.delete_user_action,
+        dashboard.reset_password_action,
+    ):
         assert entry in account.actions() and entry in dashboard._context_actions(dashboard.users)
 
 
 def test_meters_have_no_hint_line(dashboard):
     from PySide6.QtWidgets import QLabel
 
-    assert not [label for label in dashboard.findChildren(QLabel) if "Point at a line" in label.text()]
+    assert not [
+        label for label in dashboard.findChildren(QLabel) if "Point at a line" in label.text()
+    ]
 
 
 def test_about_dialog_shows_version_icon_and_repository(dashboard, monkeypatch):
@@ -145,7 +153,9 @@ def test_start_is_queued_during_refresh_and_runs_once(dashboard, monkeypatch):
     started, release = threading.Event(), threading.Event()
     calls = []
     monkeypatch.setattr(dashboard, "refresh", lambda: None)
-    monkeypatch.setattr(dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running.")
+    monkeypatch.setattr(
+        dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running."
+    )
 
     def background():
         started.set()
@@ -218,7 +228,11 @@ def test_messages_go_to_a_status_bar_under_the_tabs(dashboard):
     QApplication.processEvents()
     assert dashboard.status_bar.geometry().top() >= dashboard.tabs.geometry().bottom()
     tabs, width = dashboard.tabs.geometry(), dashboard.width()
-    long = "Saved " + "a-very-long-folder-name/" * 40 + "settings.json. Choose Server > Restart to apply."
+    long = (
+        "Saved "
+        + "a-very-long-folder-name/" * 40
+        + "settings.json. Choose Server > Restart to apply."
+    )
     bar = dashboard.status_bar.geometry()
     for text in (long, "Unable to check setup:\nsecond line\nthird line", ""):
         dashboard.message.setText(text)
@@ -243,7 +257,11 @@ def test_the_banner_keeps_its_height_whatever_the_state(dashboard):
     for state in (
         ("offline", "Server is OFF", "Choose Server > Start when ready."),
         ("online", "Server is running", "Ready for connections. Active jobs are preserved."),
-        ("offline", "Server offline", "Nothing answers on this port. Choose Server > Start, or see File > Open Logs."),
+        (
+            "offline",
+            "Server offline",
+            "Nothing answers on this port. Choose Server > Start, or see File > Open Logs.",
+        ),
         ("warning", "Restarting", "A hint long enough to wrap twice. " * 8),
         ("unknown", "Checking server", "Waiting for the first health check."),
     ):
@@ -260,7 +278,9 @@ def test_restart_waits_for_stop_before_starting(dashboard, monkeypatch):
     calls = []
     monkeypatch.setattr(dashboard, "require_admin_registration", lambda: True)
     monkeypatch.setattr("job_server.lifecycle.stop_and_wait", lambda *args: calls.append("stop"))
-    monkeypatch.setattr(dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running.")
+    monkeypatch.setattr(
+        dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running."
+    )
     monkeypatch.setattr(dashboard, "refresh", lambda: None)
     dashboard.restart_daemon()
     assert "Restarting" in dashboard.connection_status.text()
@@ -301,14 +321,22 @@ def test_restarting_state_shows_only_in_the_banner(dashboard, monkeypatch):
 
 def test_refresh_displays_names_status_and_local_access_time(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN
+
     dashboard.client.key_path.parent.mkdir(parents=True, exist_ok=True)
     dashboard.client.key_path.write_text("synthetic placeholder")
     timestamp = 1700000000
     replies = {
         "/health": {"server_version": "fixture"},
         "/me": {"user_id": "other", "username": "admin", "role": "admin"},
-        "/system/resources": {"running": 1, "pending": 2, "reserved_cpus": 2, "cpus": 8,
-                              "reserved_memory_mb": 1024, "memory_mb": 4096, "paused": False},
+        "/system/resources": {
+            "running": 1,
+            "pending": 2,
+            "reserved_cpus": 2,
+            "cpus": 8,
+            "reserved_memory_mb": 1024,
+            "memory_mb": 4096,
+            "paused": False,
+        },
         "/admin/jobs": [
             {
                 "id": "job-id",
@@ -332,7 +360,9 @@ def test_refresh_displays_names_status_and_local_access_time(dashboard, monkeypa
     dashboard.jobs.setCurrentCell(0, 0)
     assert dashboard.selected(dashboard.jobs) == "job-id"
     assert dashboard.jobs.item(0, JOB_COLUMN["Name"]).text() == "test"
-    assert dashboard.jobs.item(0, JOB_COLUMN["Reserved"]).text() == "—"  # This reply carries no resources.
+    assert (
+        dashboard.jobs.item(0, JOB_COLUMN["Reserved"]).text() == "—"
+    )  # This reply carries no resources.
     assert dashboard.jobs.item(0, JOB_COLUMN["Disk"]).text() == "—"  # Nor a disk size.
     assert dashboard.jobs.item(0, JOB_COLUMN["Job ID"]).text() == "job-id"
     assert dashboard.users.item(0, 0).text() == "alice"
@@ -351,7 +381,9 @@ def test_refresh_displays_names_status_and_local_access_time(dashboard, monkeypa
     dashboard.client.key_path.unlink()
     dashboard.refresh()
     assert dashboard.metric_values["cpu"].text() == "—"
-    assert dashboard.jobs.rowCount() == dashboard.users.rowCount() == dashboard.devices.rowCount() == 0
+    assert (
+        dashboard.jobs.rowCount() == dashboard.users.rowCount() == dashboard.devices.rowCount() == 0
+    )
 
 
 def test_refresh_preserves_selected_identity_after_row_reordering(dashboard):
@@ -457,7 +489,9 @@ def test_force_run_says_when_the_job_still_waits_for_another(dashboard, monkeypa
     dashboard.jobs.setCurrentCell(0, 0)
     messages = []
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(dashboard, "task", lambda call, *args, **kwargs: messages.append(kwargs["success_message"]))
+    monkeypatch.setattr(
+        dashboard, "task", lambda call, *args, **kwargs: messages.append(kwargs["success_message"])
+    )
     dashboard.job_records = {"job-id": {"state": "PENDING", "spec": {"after_job": "earlier-id"}}}
     dashboard.force_run()
     dashboard.job_records = {"job-id": {"state": "PENDING", "spec": {"after_job": None}}}
@@ -474,7 +508,9 @@ def test_queue_force_cancel_and_priority_dialog_cancel_make_no_request(dashboard
     dashboard.jobs.setCurrentCell(0, 0)
     monkeypatch.setattr(QInputDialog, "getInt", lambda *args: (7, False))
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
-    monkeypatch.setattr(dashboard.client, "request", lambda *args: pytest.fail("Cancelled action made a request"))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda *args: pytest.fail("Cancelled action made a request")
+    )
     dashboard.set_priority()
     dashboard.force_run()
 
@@ -490,9 +526,13 @@ def test_refresh_preserves_user_column_widths(dashboard):
 
 def test_status_banner_reports_each_server_state(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN
+
     assert dashboard.status_level == "unknown"
-    monkeypatch.setattr(dashboard, "task", lambda call, display, **kwargs: (
-        kwargs["on_error"]("refused") if fail else display(call())))
+    monkeypatch.setattr(
+        dashboard,
+        "task",
+        lambda call, display, **kwargs: kwargs["on_error"]("refused") if fail else display(call()),
+    )
     fail = True
     dashboard.refresh()
     assert dashboard.status_level == "offline"
@@ -514,14 +554,25 @@ def test_status_banner_reports_each_server_state(dashboard, monkeypatch):
     assert dashboard.status_level == "warning"
     assert "sign-in failed" in dashboard.connection_status.text()
 
-    replies.update({
-        "/system/resources": {"running": 1, "pending": 0, "reserved_cpus": 6, "cpus": 8,
-                              "reserved_memory_mb": 1000, "memory_mb": 1000, "paused": False},
-        "/admin/jobs": [{"id": "j", "owner_id": "u", "spec": {"name": "opt"},
-                         "display_state": "RUNNING"}],
-        "/admin/users": [], "/admin/devices": [],
-        "/me": {"user_id": "u", "username": "admin", "role": "admin"},
-    })
+    replies.update(
+        {
+            "/system/resources": {
+                "running": 1,
+                "pending": 0,
+                "reserved_cpus": 6,
+                "cpus": 8,
+                "reserved_memory_mb": 1000,
+                "memory_mb": 1000,
+                "paused": False,
+            },
+            "/admin/jobs": [
+                {"id": "j", "owner_id": "u", "spec": {"name": "opt"}, "display_state": "RUNNING"}
+            ],
+            "/admin/users": [],
+            "/admin/devices": [],
+            "/me": {"user_id": "u", "username": "admin", "role": "admin"},
+        }
+    )
     dashboard.refresh()
     assert dashboard.status_level == "online"
     assert "accepting jobs" in dashboard.connection_status.text()
@@ -703,9 +754,7 @@ def _answer(monkeypatch, answer):
     from PySide6.QtWidgets import QMessageBox
 
     asked = []
-    monkeypatch.setattr(
-        QMessageBox, "question", lambda *args: asked.append(args[1]) or answer
-    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: asked.append(args[1]) or answer)
     return asked
 
 
@@ -752,7 +801,9 @@ def test_start_replaces_a_daemon_this_window_cannot_reach(dashboard, monkeypatch
     calls = []
     monkeypatch.setattr(dashboard, "refresh", lambda: None)
     monkeypatch.setattr(dashboard, "_offer_process_stop", lambda: lambda: calls.append("stop"))
-    monkeypatch.setattr(dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running.")
+    monkeypatch.setattr(
+        dashboard, "_start_daemon", lambda: calls.append("start") or "Server is running."
+    )
     dashboard.start_daemon()
     deadline = time.monotonic() + 5
     while dashboard.busy and time.monotonic() < deadline:
@@ -770,7 +821,19 @@ def _many_jobs(count, state="PENDING"):
     from job_server.ui.dashboard import Sortable
 
     rows = [
-        (Sortable(str(count - n), count - n), f"job {n}", "alice", state, 0, "—", "—", "—", "", f"id-{n}", "—")
+        (
+            Sortable(str(count - n), count - n),
+            f"job {n}",
+            "alice",
+            state,
+            0,
+            "—",
+            "—",
+            "—",
+            "",
+            f"id-{n}",
+            "—",
+        )
         for n in range(count)
     ]
     return rows, [f"id-{n}" for n in range(count)]
@@ -805,7 +868,9 @@ def test_a_changed_refresh_keeps_the_selection_column_and_scroll(dashboard):
     dashboard.fill(table, rows, ids)
     assert dashboard.selected(table) == "id-3"
     assert table.currentColumn() == 2
-    assert table.verticalScrollBar().value() == scrolled, "Refresh scrolled back to the selected row"
+    assert table.verticalScrollBar().value() == scrolled, (
+        "Refresh scrolled back to the selected row"
+    )
 
 
 def test_a_sorted_table_is_left_alone_when_only_the_order_differs(dashboard):
@@ -825,8 +890,13 @@ def test_right_click_holds_releases_and_changes_a_waiting_job_reservation(dashbo
     dashboard.settings.cpus, dashboard.settings.memory_mb = 8, 16384
     dashboard.fill(dashboard.jobs, [("friendly name", "alice", "QUEUED", 0, "job-id")], ["job-id"])
     dashboard.jobs.setCurrentCell(0, 0)
-    dashboard.job_records = {"job-id": {"state": "PENDING", "held": False,
-                                        "spec": {"resources": {"cpus_per_task": 4, "memory_mb": 4096}}}}
+    dashboard.job_records = {
+        "job-id": {
+            "state": "PENDING",
+            "held": False,
+            "spec": {"resources": {"cpus_per_task": 4, "memory_mb": 4096}},
+        }
+    }
     dashboard._update_job_actions()
     menu = dashboard._context_actions(dashboard.jobs)
     for name in ("priority_action", "resources_action", "hold_action", "force_action"):
@@ -838,6 +908,7 @@ def test_right_click_holds_releases_and_changes_a_waiting_job_reservation(dashbo
 
     def accept(dialog):
         from job_server.ui.units import FocusSpinBox, GBSpinBox
+
         dialog.findChild(FocusSpinBox).setValue(0)
         dialog.findChild(GBSpinBox).setValue(0)
         return QDialog.DialogCode.Accepted
@@ -854,7 +925,6 @@ def test_right_click_holds_releases_and_changes_a_waiting_job_reservation(dashbo
         ("POST", "/jobs/job-id/hold", {"held": True}),
         ("POST", "/jobs/job-id/hold", {"held": False}),
     ]
-
 
 
 def test_right_click_gives_a_finished_job_to_another_enabled_user(dashboard, monkeypatch):
@@ -897,7 +967,10 @@ def test_reserved_and_elapsed_columns_read_plainly():
 
     spec = {"spec": {"resources": {"cpus_per_task": 4, "memory_mb": 8192}}}
     assert reserved_text(spec) == "4 cores · 8.0 GiB"
-    assert reserved_text({"spec": {"resources": {"cpus_per_task": 1, "memory_mb": 0}}}) == "1 core · 0.0 GiB"
+    assert (
+        reserved_text({"spec": {"resources": {"cpus_per_task": 1, "memory_mb": 0}}})
+        == "1 core · 0.0 GiB"
+    )
     assert reserved_text({}) == "—"
     now = 1_000_000.0
     assert elapsed_text({"started_at": None}, now) == "—"
@@ -912,16 +985,25 @@ def test_reserved_and_elapsed_columns_read_plainly():
 def test_times_carry_no_utc_offset():
     from job_server.ui.dashboard import Dashboard
 
-    assert "+" not in Dashboard.timestamp(1_800_000_000) and len(Dashboard.timestamp(1_800_000_000)) == 19
-
+    assert (
+        "+" not in Dashboard.timestamp(1_800_000_000)
+        and len(Dashboard.timestamp(1_800_000_000)) == 19
+    )
 
 
 def _job_reply(number, name, **extra):
     return {
-        "id": f"id-{number}", "number": number, "owner_id": "u", "state": "DONE",
-        "display_state": "DONE", "created_at": 1700000000 + number, "started_at": 1700000000,
-        "ended_at": 1700000000 + number * 600, "disk_bytes": number * 10 ** (number % 4 + 3),
-        "priority": 0, "spec": {"name": name, "resources": {"cpus_per_task": number, "memory_mb": 512}},
+        "id": f"id-{number}",
+        "number": number,
+        "owner_id": "u",
+        "state": "DONE",
+        "display_state": "DONE",
+        "created_at": 1700000000 + number,
+        "started_at": 1700000000,
+        "ended_at": 1700000000 + number * 600,
+        "disk_bytes": number * 10 ** (number % 4 + 3),
+        "priority": 0,
+        "spec": {"name": name, "resources": {"cpus_per_task": number, "memory_mb": 512}},
         **extra,
     }
 
@@ -932,14 +1014,30 @@ def _show_jobs(dashboard, monkeypatch, jobs):
     replies = {
         "/health": {"server_version": "test"},
         "/me": {"user_id": "u", "username": "admin", "role": "admin"},
-        "/system/resources": {"running": 0, "pending": 0, "reserved_cpus": 0, "cpus": 8,
-                              "reserved_memory_mb": 0, "memory_mb": 4096},
-        "/admin/jobs": jobs, "/admin/users": [{"id": "u", "username": "admin", "role": "admin",
-                                               "enabled": 1, "created_at": 1700000000}],
+        "/system/resources": {
+            "running": 0,
+            "pending": 0,
+            "reserved_cpus": 0,
+            "cpus": 8,
+            "reserved_memory_mb": 0,
+            "memory_mb": 4096,
+        },
+        "/admin/jobs": jobs,
+        "/admin/users": [
+            {
+                "id": "u",
+                "username": "admin",
+                "role": "admin",
+                "enabled": 1,
+                "created_at": 1700000000,
+            }
+        ],
         "/admin/devices": [],
     }
     monkeypatch.setattr(dashboard, "_own_device_id", lambda: "device")
-    monkeypatch.setattr(dashboard.client, "request", lambda method, path, **kwargs: replies.get(path, []))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda method, path, **kwargs: replies.get(path, [])
+    )
     monkeypatch.setattr(dashboard, "task", lambda call, display, **kwargs: display(call()))
     dashboard.job_filter.setCurrentText("All jobs")
     dashboard.refresh()
@@ -948,7 +1046,10 @@ def _show_jobs(dashboard, monkeypatch, jobs):
 def _column(dashboard, name):
     from job_server.ui.dashboard import JOB_COLUMN
 
-    return [dashboard.jobs.item(row, JOB_COLUMN[name]).text() for row in range(dashboard.jobs.rowCount())]
+    return [
+        dashboard.jobs.item(row, JOB_COLUMN[name]).text()
+        for row in range(dashboard.jobs.rowCount())
+    ]
 
 
 def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
@@ -956,9 +1057,19 @@ def test_jobs_show_their_number_and_note_newest_first(dashboard, monkeypatch):
 
     assert JOB_COLUMNS[:2] == ("No.", "Name")
     assert JOB_COLUMNS[-1] == "Job ID"
-    jobs = [_job_reply(2, "second", spec={"name": "second", "note": "about 3 h\nthen check",
-                                            "resources": {"cpus_per_task": 1, "memory_mb": 512}}),
-            _job_reply(10, "tenth"), _job_reply(1, "first")]
+    jobs = [
+        _job_reply(
+            2,
+            "second",
+            spec={
+                "name": "second",
+                "note": "about 3 h\nthen check",
+                "resources": {"cpus_per_task": 1, "memory_mb": 512},
+            },
+        ),
+        _job_reply(10, "tenth"),
+        _job_reply(1, "first"),
+    ]
     _show_jobs(dashboard, monkeypatch, jobs)
     assert _column(dashboard, "No.") == ["10", "2", "1"]
     row = _column(dashboard, "Name").index("second")
@@ -977,7 +1088,7 @@ def test_job_columns_sort_by_value_not_text(dashboard, monkeypatch):
     dashboard.jobs.sortItems(JOB_COLUMN["Elapsed"], Qt.SortOrder.DescendingOrder)
     assert _column(dashboard, "No.") == ["10", "9", "2"]
     dashboard.jobs.sortItems(JOB_COLUMN["Disk"], Qt.SortOrder.AscendingOrder)
-    sizes = {10: 10 * 10 ** 5, 9: 9 * 10 ** 4, 2: 2 * 10 ** 5}
+    sizes = {10: 10 * 10**5, 9: 9 * 10**4, 2: 2 * 10**5}
     assert [int(n) for n in _column(dashboard, "No.")] == sorted(sizes, key=sizes.get)
     dashboard.jobs.sortItems(JOB_COLUMN["Name"], Qt.SortOrder.AscendingOrder)
     assert _column(dashboard, "Name") == ["job 10", "job 2", "job 9"]
@@ -991,8 +1102,13 @@ def test_jobs_show_when_they_started_and_a_queued_job_shows_none(dashboard, monk
     from PySide6.QtCore import Qt
     from job_server.ui.dashboard import JOB_COLUMN, Dashboard
 
-    jobs = [_job_reply(3, "ran", started_at=1700000300), _job_reply(5, "later", started_at=1700000900),
-            _job_reply(4, "queued", state="QUEUED", display_state="QUEUED", started_at=None, ended_at=None)]
+    jobs = [
+        _job_reply(3, "ran", started_at=1700000300),
+        _job_reply(5, "later", started_at=1700000900),
+        _job_reply(
+            4, "queued", state="QUEUED", display_state="QUEUED", started_at=None, ended_at=None
+        ),
+    ]
     _show_jobs(dashboard, monkeypatch, jobs)
     started = dict(zip(_column(dashboard, "Name"), _column(dashboard, "Started")))
     assert started["ran"] == Dashboard.timestamp(1700000300)
@@ -1007,18 +1123,25 @@ def test_a_note_is_edited_from_the_job_list(dashboard, monkeypatch):
     _show_jobs(dashboard, monkeypatch, [_job_reply(1, "first")])
     dashboard.jobs.setCurrentCell(0, 0)
     dashboard._update_job_actions()
-    assert dashboard.note_action.isEnabled() and dashboard.note_action in dashboard._context_actions(dashboard.jobs)
+    assert (
+        dashboard.note_action.isEnabled()
+        and dashboard.note_action in dashboard._context_actions(dashboard.jobs)
+    )
     sent = []
     monkeypatch.setattr(dashboard, "require_admin_registration", lambda: True)
     monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args: ("about 2 h", True))
-    monkeypatch.setattr(dashboard.client, "request", lambda method, path, body=None: (method, path, body))
+    monkeypatch.setattr(
+        dashboard.client, "request", lambda method, path, body=None: (method, path, body)
+    )
     monkeypatch.setattr(dashboard, "task", lambda call, on_ok=None, **kwargs: sent.append(call()))
     dashboard.edit_note()
     assert sent == [("POST", "/jobs/id-1/note", {"note": "about 2 h"})]
 
 
 def test_a_running_job_reservation_can_be_changed(dashboard, monkeypatch):
-    _show_jobs(dashboard, monkeypatch, [_job_reply(1, "first", state="RUNNING", display_state="RUNNING")])
+    _show_jobs(
+        dashboard, monkeypatch, [_job_reply(1, "first", state="RUNNING", display_state="RUNNING")]
+    )
     dashboard.jobs.setCurrentCell(0, 0)
     dashboard._update_job_actions()
     assert dashboard.resources_action.isEnabled()
@@ -1032,8 +1155,21 @@ def test_a_note_that_looks_like_html_is_shown_as_text(dashboard, monkeypatch):
     from job_server.ui.dashboard import JOB_COLUMN
 
     note = '<h1 style="color:red">FAILED</h1>'
-    _show_jobs(dashboard, monkeypatch, [_job_reply(1, "first", spec={
-        "name": "first", "note": note, "resources": {"cpus_per_task": 1, "memory_mb": 512}})])
+    _show_jobs(
+        dashboard,
+        monkeypatch,
+        [
+            _job_reply(
+                1,
+                "first",
+                spec={
+                    "name": "first",
+                    "note": note,
+                    "resources": {"cpus_per_task": 1, "memory_mb": 512},
+                },
+            )
+        ],
+    )
     tooltip = dashboard.jobs.item(0, JOB_COLUMN["Note"]).toolTip()
     assert "<h1" not in tooltip and "&lt;h1" in tooltip
 

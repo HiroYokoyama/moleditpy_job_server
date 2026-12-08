@@ -17,9 +17,17 @@ KEEP_SECONDS = 6 * 60 * 60
 # nvidia-smi's order; None without GPUs), GPUs reserved %.
 # Arrays rather than objects keep six hours small. New fields go on the end, so
 # a client that knows only the first seven reads them where they always were.
-FIELDS = ("time", "running", "pending", "cpu_percent", "memory_percent",
-          "reserved_cpu_percent", "reserved_memory_percent",
-          "gpu_percents", "reserved_gpu_percent")
+FIELDS = (
+    "time",
+    "running",
+    "pending",
+    "cpu_percent",
+    "memory_percent",
+    "reserved_cpu_percent",
+    "reserved_memory_percent",
+    "gpu_percents",
+    "reserved_gpu_percent",
+)
 
 
 def share(used, total):
@@ -35,7 +43,9 @@ def each_gpu(usage):
     if not usage:
         return None
     return [
-        g.get("utilization_percent") if isinstance(g.get("utilization_percent"), (int, float)) else None
+        g.get("utilization_percent")
+        if isinstance(g.get("utilization_percent"), (int, float))
+        else None
         for g in usage
     ]
 
@@ -51,8 +61,11 @@ class ResourceHistory:
     def sample(self):
         reading = {**self.resources(), **self.usage()}
         row = (
-            round(self.clock(), 1), reading.get("running"), reading.get("pending"),
-            reading.get("cpu_percent"), reading.get("memory_percent"),
+            round(self.clock(), 1),
+            reading.get("running"),
+            reading.get("pending"),
+            reading.get("cpu_percent"),
+            reading.get("memory_percent"),
             share(reading.get("reserved_cpus"), reading.get("cpus")),
             share(reading.get("reserved_memory_mb"), reading.get("memory_mb")),
             each_gpu(reading.get("gpu_usage")),
@@ -69,8 +82,13 @@ class ResourceHistory:
         with self.lock:
             rows = [row for row in self.samples if row[0] > after and row[0] >= horizon]
         # The server's own time, so a browser on a PC whose clock differs places the samples right.
-        return {"interval": INTERVAL, "keep_seconds": KEEP_SECONDS, "fields": FIELDS,
-                "now": round(now, 1), "samples": rows}
+        return {
+            "interval": INTERVAL,
+            "keep_seconds": KEEP_SECONDS,
+            "fields": FIELDS,
+            "now": round(now, 1),
+            "samples": rows,
+        }
 
     def start(self):
         if self.thread and self.thread.is_alive():

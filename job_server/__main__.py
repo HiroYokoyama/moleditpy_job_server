@@ -78,7 +78,11 @@ def _init(args):
         lan_tls=args.tls,
         allow_lan_http=args.lan_http,
     )
-    for key, value in (("port", args.port), ("tls_port", args.tls_port), ("data_dir", args.data_dir)):
+    for key, value in (
+        ("port", args.port),
+        ("tls_port", args.tls_port),
+        ("data_dir", args.data_dir),
+    ):
         if value is not None:
             setattr(settings, key, value)
     settings.validate()
@@ -149,15 +153,19 @@ def main():
                 help="private LAN address to listen on (default: this PC's, if it has only one)",
             )
             child.add_argument(
-                "--extra-address", action="append", default=[],
+                "--extra-address",
+                action="append",
+                default=[],
                 help="additional private LAN address (repeatable)",
             )
             child.add_argument(
-                "--tls", action="store_true",
+                "--tls",
+                action="store_true",
                 help="serve the LAN address over local HTTPS and create the CA now",
             )
             child.add_argument(
-                "--lan-http", action="store_true",
+                "--lan-http",
+                action="store_true",
                 help="also serve the LAN address over plain HTTP",
             )
             child.add_argument("--hostname", default="", help="this PC's .local name")
@@ -169,16 +177,20 @@ def main():
             child.add_argument("--port", type=int, help="local/LAN HTTP port")
             child.add_argument("--tls-port", type=int, help="local HTTPS port")
             child.add_argument("--cpus", type=int, help="CPU budget (default: this PC)")
-            child.add_argument("--memory-mb", type=int, help="memory budget in MB (default: this PC)")
+            child.add_argument(
+                "--memory-mb", type=int, help="memory budget in MB (default: this PC)"
+            )
             child.add_argument("--data-dir", help="data folder (default: ~/.moleditpy/job_server)")
             child.add_argument(
-                "--admin", metavar="USERNAME",
+                "--admin",
+                metavar="USERNAME",
                 help="also create the first administrator; the password is asked for, never passed",
             )
         if name == "reset-password":
             child.add_argument("username")
             child.add_argument(
-                "--revoke-devices", action="store_true",
+                "--revoke-devices",
+                action="store_true",
                 help="also revoke every device registered to this account",
             )
     add_commands(sub)
@@ -198,7 +210,9 @@ def main():
                 return 1
             from .ui.standalone import install_launcher
 
-            for entry in install_launcher(args.config, desktop=False if args.no_desktop_icon else None):
+            for entry in install_launcher(
+                args.config, desktop=False if args.no_desktop_icon else None
+            ):
                 print(f"Wrote {entry}")
             print("Open MoleditPy Job Server from the application list.")
             return 0
@@ -220,6 +234,7 @@ def main():
         elif args.action == "reset-password":
             from .auth import Auth
             from .db import Database
+
             # Recovery for a forgotten password. Write access to the data folder on
             # the server PC already implies this authority; never expose it over HTTP.
             db = Database(settings.root)
@@ -230,9 +245,16 @@ def main():
                 password = getpass.getpass("New password: ")
                 if password != getpass.getpass("Repeat password: "):
                     raise ValueError("Passwords differ")
-                print(json.dumps(Auth(db, settings).reset_password(
-                    user["id"], password, local=True, revoke_devices=args.revoke_devices,
-                )))
+                print(
+                    json.dumps(
+                        Auth(db, settings).reset_password(
+                            user["id"],
+                            password,
+                            local=True,
+                            revoke_devices=args.revoke_devices,
+                        )
+                    )
+                )
             finally:
                 db.close()
     except KeyboardInterrupt:

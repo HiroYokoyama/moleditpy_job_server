@@ -18,20 +18,45 @@ def test_lan_http_requires_explicit_opt_in(host, monkeypatch):
     assert not any(isinstance(h, ProxyHandler) and h.proxies for h in client.opener.handlers)
 
 
-@pytest.mark.parametrize("host", [
-    "8.8.8.8", "0.0.0.0", "169.254.169.254", "100.64.0.1", "192.0.2.1",
-    "172.32.0.1", "224.0.0.1", "255.255.255.255", "[::]", "[fe80::1]",
-    "[::ffff:192.168.1.2]", "[fd12::2%25eth0]", "localhost.evil.org",
-    "192.168.1.2.evil.org", "2130706433", "0x7f000001",
-])
+@pytest.mark.parametrize(
+    "host",
+    [
+        "8.8.8.8",
+        "0.0.0.0",
+        "169.254.169.254",
+        "100.64.0.1",
+        "192.0.2.1",
+        "172.32.0.1",
+        "224.0.0.1",
+        "255.255.255.255",
+        "[::]",
+        "[fe80::1]",
+        "[::ffff:192.168.1.2]",
+        "[fd12::2%25eth0]",
+        "localhost.evil.org",
+        "192.168.1.2.evil.org",
+        "2130706433",
+        "0x7f000001",
+    ],
+)
 def test_http_exception_never_accepts_public_special_or_dns_addresses(host):
     with pytest.raises(ValueError):
         validate_server_url(f"http://{host}:8080", True)
 
 
-@pytest.mark.parametrize("suffix", [
-    "/path", "?token=secret", "#fragment", ":0", ":65536", ":abc", "\n", "\\evil",
-])
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "/path",
+        "?token=secret",
+        "#fragment",
+        ":0",
+        ":65536",
+        ":abc",
+        "\n",
+        "\\evil",
+    ],
+)
 def test_invalid_origins_are_rejected_before_network_access(suffix):
     with pytest.raises(ValueError):
         JobServerClient("http://192.168.1.2" + suffix, allow_lan_http=True)

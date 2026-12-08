@@ -48,8 +48,13 @@ def listing(jobs, path, principal, offset=0, limit=1000):
             (principal["role"], principal["user_id"], limit + 1, offset),
         )
         entries = [
-            {"name": row["id"], "path": row["id"], "type": "directory",
-             "job_name": json.loads(row["spec"])["name"], "state": row["state"]}
+            {
+                "name": row["id"],
+                "path": row["id"],
+                "type": "directory",
+                "job_name": json.loads(row["spec"])["name"],
+                "state": row["state"],
+            }
             for row in rows
         ]
     else:
@@ -70,15 +75,24 @@ def listing(jobs, path, principal, offset=0, limit=1000):
                         kind = "file"
                     else:
                         continue
-                    entries.append({"name": entry.name, "path": path + "/" + entry.name,
-                                    "type": kind, "size": info.st_size if kind == "file" else None})
+                    entries.append(
+                        {
+                            "name": entry.name,
+                            "path": path + "/" + entry.name,
+                            "type": kind,
+                            "size": info.st_size if kind == "file" else None,
+                        }
+                    )
                 except (ServerError, OSError):
                     continue
         entries.sort(key=lambda item: (item["type"] != "directory", item["name"]))
-        entries = entries[offset:offset + limit + 1]
+        entries = entries[offset : offset + limit + 1]
     more = len(entries) > limit
-    return {"path": path, "entries": entries[:limit],
-            "next_offset": offset + limit if more else None}
+    return {
+        "path": path,
+        "entries": entries[:limit],
+        "next_offset": offset + limit if more else None,
+    }
 
 
 def metadata(jobs, path, principal, digest=False):
@@ -127,7 +141,11 @@ def archive(jobs, path, principal):
                             while data := source.read(1024 * 1024):
                                 total += len(data)
                                 if total > cap:
-                                    reject(413, "archive_too_large", "Folder exceeds archive size limit")
+                                    reject(
+                                        413,
+                                        "archive_too_large",
+                                        "Folder exceeds archive size limit",
+                                    )
                                 output.write(data)
         stream.seek(0)
         return stream

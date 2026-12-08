@@ -38,7 +38,9 @@ def client_for(content, *, digest=None, listed_size=None, status=200, content_ra
         start = int(wanted.split("=")[1].rstrip("-")) if wanted else 0
         headers = {"X-SHA256": hashlib.sha256(content).hexdigest() if digest is None else digest}
         if wanted:
-            headers["Content-Range"] = content_range or f"bytes {start}-{len(content) - 1}/{len(content)}"
+            headers["Content-Range"] = (
+                content_range or f"bytes {start}-{len(content) - 1}/{len(content)}"
+            )
         return Response(content[start:], headers, 206 if wanted else status)
 
     client.request, client._open = request, open_

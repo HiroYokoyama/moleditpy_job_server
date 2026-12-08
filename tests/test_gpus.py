@@ -12,7 +12,9 @@ from .test_queue_controls import admin, change, launches, pending  # noqa: F401
 
 
 def spec_of(client, identifier):
-    return json.loads(client.app.state.db.one("SELECT spec FROM jobs WHERE id=?", (identifier,))["spec"])
+    return json.loads(
+        client.app.state.db.one("SELECT spec FROM jobs WHERE id=?", (identifier,))["spec"]
+    )
 
 
 @pytest.fixture
@@ -30,7 +32,9 @@ def test_a_job_waits_for_a_free_gpu_and_never_shares_one(client, alice, launches
     assert launches == [first, second]
     devices = [spec_of(client, j)["resources"]["gpu_devices"] for j in (first, second)]
     assert sorted(devices) == [[0], [1]]
-    assert client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (third,))["state"] == "PENDING"
+    assert (
+        client.app.state.db.one("SELECT state FROM jobs WHERE id=?", (third,))["state"] == "PENDING"
+    )
     resources = client.app.state.scheduler.resources()
     assert (resources["gpus"], resources["reserved_gpus"], resources["free_gpus"]) == (2, 2, 0)
 
@@ -81,17 +85,23 @@ def test_editing_cores_alone_keeps_the_gpu_count(client, admin, alice, two_gpus)
     response = change(client, admin, job, "resources", {"cpus_per_task": 2, "memory_mb": 0})
     assert response.status_code == 200, response.text
     assert spec_of(client, job)["resources"]["gpus"] == 2
-    response = change(client, admin, job, "resources", {"cpus_per_task": 2, "memory_mb": 0, "gpus": 1})
+    response = change(
+        client, admin, job, "resources", {"cpus_per_task": 2, "memory_mb": 0, "gpus": 1}
+    )
     assert response.status_code == 200
     assert spec_of(client, job)["resources"]["gpus"] == 1
-    response = change(client, admin, job, "resources", {"cpus_per_task": 2, "memory_mb": 0, "gpus": 3})
+    response = change(
+        client, admin, job, "resources", {"cpus_per_task": 2, "memory_mb": 0, "gpus": 3}
+    )
     assert response.status_code == 422
 
 
 def test_a_running_jobs_gpu_count_is_fixed(client, admin, alice, launches, two_gpus):  # noqa: F811
     job = pending(client, alice, resources={"cpus_per_task": 1, "memory_mb": 0, "gpus": 1})
     client.app.state.scheduler.tick()
-    response = change(client, admin, job, "resources", {"cpus_per_task": 1, "memory_mb": 0, "gpus": 2})
+    response = change(
+        client, admin, job, "resources", {"cpus_per_task": 1, "memory_mb": 0, "gpus": 2}
+    )
     assert response.status_code == 409
 
 
@@ -186,9 +196,13 @@ def test_the_dashboard_gpu_row_appears_only_with_gpus(dashboard):
     base = {"running": 0, "pending": 0, "cpus": 8, "memory_mb": 4096}
     grid = dashboard.metrics_grid
     dashboard._show_gpus(base)
-    assert dashboard.metric_cards["gpu"].isHidden() and dashboard.metric_cards["gpu_usage"].isHidden()
+    assert (
+        dashboard.metric_cards["gpu"].isHidden() and dashboard.metric_cards["gpu_usage"].isHidden()
+    )
     assert grid.getItemPosition(grid.indexOf(dashboard.metric_cards["pending"]))[2] == 2
-    usage = [{"index": 0, "utilization_percent": 87, "memory_used_mb": 1024, "memory_total_mb": 8192}]
+    usage = [
+        {"index": 0, "utilization_percent": 87, "memory_used_mb": 1024, "memory_total_mb": 8192}
+    ]
     dashboard._show_gpus({**base, "gpus": 2, "reserved_gpus": 1, "gpu_usage": usage})
     assert not dashboard.metric_cards["gpu"].isHidden()
     assert dashboard.metric_values["gpu"].text() == "1 / 2"
@@ -219,7 +233,11 @@ def test_reserved_text_names_gpus_only_when_asked():
 def test_history_records_the_busiest_gpu_and_the_reserved_share():
     from job_server.history import FIELDS, ResourceHistory
 
-    usage = [{"utilization_percent": 40}, {"utilization_percent": 90}, {"utilization_percent": None}]
+    usage = [
+        {"utilization_percent": 40},
+        {"utilization_percent": 90},
+        {"utilization_percent": None},
+    ]
     history = ResourceHistory(
         lambda: {"running": 1, "pending": 0, "gpus": 4, "reserved_gpus": 1},
         lambda: {"gpu_usage": usage},

@@ -18,31 +18,47 @@ def check_manager(server_client, root, expected_version, restart_server):
 
     package = distribution("moleditpy-job-manager")
     assert package.version == expected_version
-    assert Path(job_manager.__file__).resolve().is_relative_to(
-        Path(package.locate_file("job_manager")).resolve()
+    assert (
+        Path(job_manager.__file__)
+        .resolve()
+        .is_relative_to(Path(package.locate_file("job_manager")).resolve())
     ), "Job Manager must come from the installed distribution"
     host = HostProfile(
-        name="fixture-server", backend="job_server", server_url=server_client.url,
-        server_key_path=str(root / "manager-device.key"), server_id=server_client.server_id,
+        name="fixture-server",
+        backend="job_server",
+        server_url=server_client.url,
+        server_key_path=str(root / "manager-device.key"),
+        server_id=server_client.server_id,
         scheduler="windows" if os.name == "nt" else "shell",
     )
     JobServerBackend(host).client.enroll("wheel-smoke", "synthetic-password-123")
     data = root / "manager"
     data.mkdir()
-    (data / "settings.json").write_text(json.dumps({
-        "version": 1, "hosts": [host.to_dict()], "presets": [],
-        "prefs": {
-            "api_enabled": True, "api_port": 0, "poll_interval": 5,
-            "notify_on_finish": False, "open_result_after_download": False,
-        },
-    }), encoding="utf-8")
+    (data / "settings.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "hosts": [host.to_dict()],
+                "presets": [],
+                "prefs": {
+                    "api_enabled": True,
+                    "api_port": 0,
+                    "poll_interval": 5,
+                    "notify_on_finish": False,
+                    "open_result_after_download": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     inputs = root / "inputs with spaces"
     inputs.mkdir()
     source = inputs / "fixture input.inp"
     source.write_text("manager-server-integration-ok\n", encoding="utf-8")
     command = (
         "Get-Content {input} | Set-Content result.out -Encoding ascii"
-        if os.name == "nt" else "cat {input} > result.out"
+        if os.name == "nt"
+        else "cat {input} > result.out"
     )
     env = dict(os.environ)
     env["MOLEDITPY_JOB_MANAGER_DIR"] = str(data)
@@ -58,7 +74,10 @@ def check_manager(server_client, root, expected_version, restart_server):
     log_path = root / "manager.log"
     with log_path.open("wb") as log:
         window = subprocess.Popen(
-            [executable("moleditpy-job-manager")], env=env, stdout=log, stderr=log,
+            [executable("moleditpy-job-manager")],
+            env=env,
+            stdout=log,
+            stderr=log,
         )
         api = None
         try:
@@ -69,11 +88,29 @@ def check_manager(server_client, root, expected_version, restart_server):
                 time.sleep(0.2)
             endpoint = discover(str(data))
             api = JobManagerClient(url=endpoint["url"], token=endpoint["token"], timeout=15)
-            result = subprocess.run([
-                executable("moleditpy-job"), "submit", str(source),
-                "--host", host.name, "--command", command, "--memory", "512M",
-                "--walltime", "00:00:30", "--fetch", "*.out", "--wait",
-            ], cwd=inputs, env=env, capture_output=True, text=True, timeout=150)
+            result = subprocess.run(
+                [
+                    executable("moleditpy-job"),
+                    "submit",
+                    str(source),
+                    "--host",
+                    host.name,
+                    "--command",
+                    command,
+                    "--memory",
+                    "512M",
+                    "--walltime",
+                    "00:00:30",
+                    "--fetch",
+                    "*.out",
+                    "--wait",
+                ],
+                cwd=inputs,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=150,
+            )
             assert result.returncode == 0, result.stdout + result.stderr
             jobs = api.jobs()
             assert len(jobs) == 1, jobs
@@ -83,7 +120,9 @@ def check_manager(server_client, root, expected_version, restart_server):
             remote = server_client.request("GET", "/jobs/" + job["server_job_id"])
             assert remote["state"] == "DONE" and remote["exit_code"] == 0
             assert job["downloaded"], "CLI --wait did not download the server output"
-            outputs = [Path(path) for path in job["downloaded_files"] if Path(path).name == "result.out"]
+            outputs = [
+                Path(path) for path in job["downloaded_files"] if Path(path).name == "result.out"
+            ]
             assert len(outputs) == 1
             assert outputs[0].read_text().strip() == "manager-server-integration-ok"
             assert "result.out" in api.files(job["id"])
@@ -105,11 +144,13 @@ def check_manager(server_client, root, expected_version, restart_server):
 
             # Reserve the budget so two manager jobs reach the queue before pause
             # (paused queues deliberately reject new submissions).
-            blocker = server_client.submit({
-                "name": "budget-fixture",
-                "command": "Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60",
-                "resources": {"cpus_per_task": 2, "memory_mb": 1024, "walltime_seconds": 90},
-            })
+            blocker = server_client.submit(
+                {
+                    "name": "budget-fixture",
+                    "command": "Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60",
+                    "resources": {"cpus_per_task": 2, "memory_mb": 1024, "walltime_seconds": 90},
+                }
+            )
             try:
                 deadline = time.monotonic() + 15
                 while blocker["state"] != "RUNNING":
@@ -117,12 +158,18 @@ def check_manager(server_client, root, expected_version, restart_server):
                     time.sleep(0.2)
                     blocker = server_client.request("GET", "/jobs/" + blocker["id"])
                 queued = api.submit(
-                    host=host.name, files=[str(source)], command="echo queued", memory="512M",
+                    host=host.name,
+                    files=[str(source)],
+                    command="echo queued",
+                    memory="512M",
                     auto_download=False,
                 )
                 queued = wait_state(queued, "PENDING")
                 resumed = api.submit(
-                    host=host.name, files=[str(source)], command="echo resumed", memory="512M",
+                    host=host.name,
+                    files=[str(source)],
+                    command="echo resumed",
+                    memory="512M",
                     auto_download=False,
                 )
                 resumed = wait_state(resumed, "PENDING")
@@ -131,10 +178,15 @@ def check_manager(server_client, root, expected_version, restart_server):
                 assert api.wait(queued["id"], interval=0.2, timeout=20)["state"] == "CANCELLED"
                 server_client.request("POST", "/jobs/" + blocker["id"] + "/cancel")
                 deadline = time.monotonic() + 15
-                while server_client.request("GET", "/jobs/" + blocker["id"])["state"] != "CANCELLED":
+                while (
+                    server_client.request("GET", "/jobs/" + blocker["id"])["state"] != "CANCELLED"
+                ):
                     assert time.monotonic() < deadline
                     time.sleep(0.2)
-                assert server_client.request("GET", "/jobs/" + resumed["server_job_id"])["state"] == "PENDING"
+                assert (
+                    server_client.request("GET", "/jobs/" + resumed["server_job_id"])["state"]
+                    == "PENDING"
+                )
             finally:
                 server_client.request("POST", "/admin/queue/pause", {"paused": False})
                 server_client.request("POST", "/jobs/" + blocker["id"] + "/cancel")
@@ -143,8 +195,12 @@ def check_manager(server_client, root, expected_version, restart_server):
             # The same manager session and device key must reconnect after the
             # daemon restarts, while its detached supervisor keeps the job alive.
             restarted = api.submit(
-                host=host.name, files=[str(source)], memory="512M", auto_download=False,
-                command="Start-Sleep -Seconds 12; Write-Output survived" if os.name == "nt"
+                host=host.name,
+                files=[str(source)],
+                memory="512M",
+                auto_download=False,
+                command="Start-Sleep -Seconds 12; Write-Output survived"
+                if os.name == "nt"
                 else "sleep 12; echo survived",
             )
             restarted = wait_state(restarted, "RUNNING")
@@ -152,18 +208,28 @@ def check_manager(server_client, root, expected_version, restart_server):
             restarted = api.wait(restarted["id"], interval=0.2, timeout=45)
             assert restarted["state"] == "DONE" and restarted["rc"] == 0, restarted
             assert "survived" in api.log(restarted["id"])
-            assert sum(
-                item["id"] == restarted["server_job_id"]
-                for item in server_client.request("GET", "/jobs")
-            ) == 1
-            assert sum(
-                item["job_id"] == restarted["server_job_id"] and item["event"] == "dispatch_claimed"
-                for item in server_client.request("GET", "/admin/events")
-            ) == 1, "Restart dispatched the same job more than once"
+            assert (
+                sum(
+                    item["id"] == restarted["server_job_id"]
+                    for item in server_client.request("GET", "/jobs")
+                )
+                == 1
+            )
+            assert (
+                sum(
+                    item["job_id"] == restarted["server_job_id"]
+                    and item["event"] == "dispatch_claimed"
+                    for item in server_client.request("GET", "/admin/events")
+                )
+                == 1
+            ), "Restart dispatched the same job more than once"
 
             # A failing remote command must reach the manager with its actual exit code.
             failed = api.submit(
-                host=host.name, files=[str(source)], command="exit 7", memory="512M",
+                host=host.name,
+                files=[str(source)],
+                command="exit 7",
+                memory="512M",
                 auto_download=False,
             )
             failed = api.wait(failed["id"], interval=0.2, timeout=45)
@@ -172,9 +238,11 @@ def check_manager(server_client, root, expected_version, restart_server):
             # Cancel only once submission has reached the daemon, rather than cancelling
             # the local upload record before there is a server job to stop.
             cancelled = api.submit(
-                host=host.name, files=[str(source)],
+                host=host.name,
+                files=[str(source)],
                 command="Start-Sleep -Seconds 30" if os.name == "nt" else "sleep 30",
-                memory="512M", auto_download=False,
+                memory="512M",
+                auto_download=False,
             )
             cancelled = wait_state(cancelled, "RUNNING")
             api.cancel(cancelled["id"])
@@ -203,6 +271,8 @@ def check_manager(server_client, root, expected_version, restart_server):
                     window.terminate()
                     window.wait(timeout=20)
                 print(log_path.read_text(errors="replace"))
-    print(f"Installed Job Manager {expected_version}: CLI -> GUI/API -> server execution, upload, "
-          "automatic/manual download, file preview, queue pause/resume, daemon restart, "
-          "failure and queued/running cancellation passed")
+    print(
+        f"Installed Job Manager {expected_version}: CLI -> GUI/API -> server execution, upload, "
+        "automatic/manual download, file preview, queue pause/resume, daemon restart, "
+        "failure and queued/running cancellation passed"
+    )

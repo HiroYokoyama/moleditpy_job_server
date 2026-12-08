@@ -108,9 +108,11 @@ class Settings:
 
     @property
     def connection_urls(self):
-        return list(dict.fromkeys(
-            url for url in [self.public_url, *self.public_urls, *self.lan_urls] if url
-        ))
+        return list(
+            dict.fromkeys(
+                url for url in [self.public_url, *self.public_urls, *self.lan_urls] if url
+            )
+        )
 
     @property
     def lan_url(self):
@@ -189,8 +191,13 @@ class Settings:
 
     def validate(self):
         for key in (
-            "trusted_users_only", "allow_privileged", "web_ui", "allow_lan_http", "lan_tls",
-            "db_backup", "finished_date_prefix",
+            "trusted_users_only",
+            "allow_privileged",
+            "web_ui",
+            "allow_lan_http",
+            "lan_tls",
+            "db_backup",
+            "finished_date_prefix",
         ):
             if type(getattr(self, key)) is not bool:
                 raise ValueError(f"{key} must be a boolean")
@@ -205,7 +212,9 @@ class Settings:
             raise ValueError("Select a private LAN address for local HTTPS")
         if self.lan_bind_address:
             if not (self.allow_lan_http or self.lan_tls):
-                raise ValueError("Enable LAN HTTP or local HTTPS before selecting a LAN listen address")
+                raise ValueError(
+                    "Enable LAN HTTP or local HTTPS before selecting a LAN listen address"
+                )
             if type(self.port) is not int or not 1 <= self.port <= 65535:
                 raise ValueError("A LAN listener requires a port between 1 and 65535")
             self.lan_bind_address = validate_lan_address(self.lan_bind_address)
@@ -232,13 +241,15 @@ class Settings:
             if not self.lan_bind_address:
                 raise ValueError("Select a LAN address for the .local name to lead to")
 
-        if type(self.public_urls) is not list or any(type(url) is not str for url in self.public_urls):
+        if type(self.public_urls) is not list or any(
+            type(url) is not str for url in self.public_urls
+        ):
             raise ValueError("public_urls must be a list of origin strings")
         if self.public_url:
             self.public_url = validate_server_url(self.public_url, self.allow_lan_http)
-        self.public_urls = list(dict.fromkeys(
-            validate_server_url(url, self.allow_lan_http) for url in self.public_urls
-        ))
+        self.public_urls = list(
+            dict.fromkeys(validate_server_url(url, self.allow_lan_http) for url in self.public_urls)
+        )
         for key in (
             "cpus",
             "memory_mb",
@@ -345,7 +356,10 @@ class Settings:
 
     def _server_folders(self):
         """Folders the server itself writes to, which no other setting may point into."""
-        folders = [self.root / name for name in ("jobs", "staging", "control", "logs", "tls", "event-archive")]
+        folders = [
+            self.root / name
+            for name in ("jobs", "staging", "control", "logs", "tls", "event-archive")
+        ]
         folders += [self.job_root / "jobs", self.job_root / "staging"]
         return folders
 

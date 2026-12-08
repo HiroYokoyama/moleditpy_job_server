@@ -58,8 +58,12 @@ def _stack(tmp_path, state, ended_at=None):
             "INSERT INTO jobs (id,owner_id,spec,state,created_at,started_at,ended_at,work_root) "
             "VALUES ('job1','u1',?,?,?,?,?,?)",
             (
-                json.dumps({"name": "job", "after_job": None}), state, 1.0, 2.0,
-                ended_at, str(settings.job_root),
+                json.dumps({"name": "job", "after_job": None}),
+                state,
+                1.0,
+                2.0,
+                ended_at,
+                str(settings.job_root),
             ),
         )
     folder = jobs.directory("job1")

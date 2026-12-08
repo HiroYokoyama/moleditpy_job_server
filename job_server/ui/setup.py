@@ -2,7 +2,17 @@
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QPlainTextEdit, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QScrollArea, QWidget,
+    QCheckBox,
+    QPlainTextEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QScrollArea,
+    QWidget,
 )
 
 from ..auth import MIN_PASSWORD_LENGTH
@@ -50,7 +60,9 @@ class SetupDialog(QDialog):
         self.tls_port.setRange(1, 65535)
         self.tls_port.setValue(dashboard.fields["tls_port"].value())
         form.addRow("HTTPS port", self.tls_port)
-        self.allow_lan_http = QCheckBox("Allow trusted LAN HTTP (passwords and jobs are unencrypted)")
+        self.allow_lan_http = QCheckBox(
+            "Allow trusted LAN HTTP (passwords and jobs are unencrypted)"
+        )
         self.allow_lan_http.setChecked(dashboard.allow_lan_http.isChecked())
         form.addRow(self.allow_lan_http)
         self.lan_addresses = LanAddressList(
@@ -67,11 +79,15 @@ class SetupDialog(QDialog):
         self.lan_tls.toggled.connect(update_lan_fields)
         update_lan_fields()
         layout.addLayout(form)
-        note("For direct LAN access, enable local HTTPS or trusted LAN HTTP and select this PC's private IP. "
-             "Allow the server port in the OS firewall for trusted LAN clients. "
-             "Local only leaves LAN listening disabled.")
-        note("For Tailscale, run the command below on this PC and paste its HTTPS URL above. "
-             "Use private Tailscale Serve; never Funnel or public port forwarding.")
+        note(
+            "For direct LAN access, enable local HTTPS or trusted LAN HTTP and select this PC's private IP. "
+            "Allow the server port in the OS firewall for trusted LAN clients. "
+            "Local only leaves LAN listening disabled."
+        )
+        note(
+            "For Tailscale, run the command below on this PC and paste its HTTPS URL above. "
+            "Use private Tailscale Serve; never Funnel or public port forwarding."
+        )
         command = QLineEdit(f"tailscale serve --bg http://127.0.0.1:{dashboard.settings.port}")
         command.setReadOnly(True)
         layout.addWidget(command)
@@ -112,12 +128,16 @@ class SetupDialog(QDialog):
             admin.addRow("Password", self.password)
             admin.addRow("Confirm password", self.confirm)
             layout.addLayout(admin)
-            note("The button below saves these settings, creates the administrator, starts the "
-                 "server and signs in this window. Desktop credentials stay on this PC.")
+            note(
+                "The button below saves these settings, creates the administrator, starts the "
+                "server and signs in this window. Desktop credentials stay on this PC."
+            )
         else:
-            note("3. Administrator — already configured. Use Account > Sign in to access this "
-                 "window. After saving, this window offers to restart the server so the "
-                 "changes apply.")
+            note(
+                "3. Administrator — already configured. Use Account > Sign in to access this "
+                "window. After saving, this window offers to restart the server so the "
+                "changes apply."
+            )
         self.status = QLabel()
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
@@ -160,7 +180,9 @@ class SetupDialog(QDialog):
         dashboard.allow_lan_http.setChecked(self.allow_lan_http.isChecked())
         dashboard.lan_tls.setChecked(self.lan_tls.isChecked())
         dashboard.fields["tls_port"].setValue(self.tls_port.value())
-        dashboard.lan_addresses.select(self.lan_addresses.addresses(), self.lan_addresses.hostname())
+        dashboard.lan_addresses.select(
+            self.lan_addresses.addresses(), self.lan_addresses.hostname()
+        )
         dashboard.fields["cpus"].setValue(self.cpus.value())
         dashboard.fields["memory_mb"].set_mb(self.memory.mb())
         dashboard.fields["gpus"].setValue(self.gpus.value())
@@ -195,6 +217,13 @@ class SetupDialog(QDialog):
         def failed(message):
             self.processing = False
             self.buttons.setEnabled(True)
-            self.status.setText(message + (" Administrator created; enter its password to retry sign-in." if self.created else ""))
+            self.status.setText(
+                message
+                + (
+                    " Administrator created; enter its password to retry sign-in."
+                    if self.created
+                    else ""
+                )
+            )
 
         dashboard.task(work, done, interactive=False, on_error=failed)
