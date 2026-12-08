@@ -1374,6 +1374,7 @@ class Dashboard(QDialog):
             self._set_usage("memory_usage", memory_now, 100)
             self._show_gpus(resource)
             self._merge_history(data.get("history"))
+            self._equalize_metric_cards()
             usernames = {u["id"]: u["username"] for u in data["users"]}
             self.usernames = usernames
             self.job_records = {job["id"]: job for job in data["jobs"]}
@@ -1550,6 +1551,39 @@ class Dashboard(QDialog):
             if visible:
                 grid.addWidget(card, row, column, span, 1)
         self._gpu_row_shown = gpus
+        self._equalize_metric_cards()
+
+    def _equalize_metric_cards(self):
+        """One height for every dial card, and exactly one and a half of it for
+        each queue card. Left to their own size hints, the GPU card grew with its
+        key while the budget beside it did not, and the queue cards took up the
+        difference unevenly, so no edge lined up."""
+        cards = self.metric_cards
+        if not getattr(self, "_gpu_row_shown", False):
+            for card in cards.values():
+                card.setMinimumHeight(0)
+                card.setMaximumHeight(16777215)
+            return
+        spacing = self.metrics_grid.verticalSpacing()
+        dials = [cards[key] for key in ("cpu_usage", "cpu", "memory_usage", "memory", "gpu_usage", "gpu")]
+        def invalidate(layout):
+            # The nested layouts too: each keeps its own cached hint, and one
+            # taken before the key's text was set left the key on the time axis.
+            for index in range(layout.count()):
+                child = layout.itemAt(index).layout()
+                if child is not None:
+                    invalidate(child)
+            layout.invalidate()
+
+        for card in dials:
+            invalidate(card.layout())
+        height = max(card.sizeHint().height() for card in dials)
+        for card in dials:
+            card.setFixedHeight(height)
+        # Two dial rows span two half-rows and a gap; a queue card spans three
+        # half-rows and two gaps: 1.5 * height + spacing / 2.
+        for key in ("running", "pending"):
+            cards[key].setFixedHeight(int(1.5 * height + spacing / 2))
 
     def _show_gpus(self, resource):
         """The GPU cards, on a server that reports any. Nothing at all without them."""
@@ -1580,6 +1614,8 @@ class Dashboard(QDialog):
             color = SERIES_COLORS[position % len(SERIES_COLORS)]
             lines.append(f"<span style='color:{color}'>&#9679;</span> {line}")
         self.gpu_detail.setText("<br>".join(lines))
+        # The key grows with the GPU count, and every card follows it.
+        self._equalize_metric_cards()
 
     def _set_usage(self, key, used, budget, limit=None):
         """Colour by the share of ``limit`` (100% unless given): green, amber from 70%,
