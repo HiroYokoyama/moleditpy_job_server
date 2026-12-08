@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..auth import MIN_PASSWORD_LENGTH
+from ..gpus import count as pc_gpus
 from ..settings import pc_resources, pc_size_label
 from .units import GBSpinBox, FocusSpinBox, gb
 from .network import LanAddressList
@@ -85,12 +86,17 @@ class SetupDialog(QDialog):
         self.python.setPlaceholderText("Automatic; select a Python executable for portable builds")
         resources.addRow("CPU budget (cores)", self.cpus)
         resources.addRow("Memory budget", self.memory)
+        self.gpus = FocusSpinBox()
+        self.gpus.setRange(0, 64)
+        self.gpus.setValue(dashboard.fields["gpus"].value())
+        resources.addRow("GPU budget (NVIDIA)", self.gpus)
         cpus, memory_mb = pc_resources()
         self.match_pc = QPushButton(pc_size_label(gb(memory_mb)))
 
         def match_pc():
             self.cpus.setValue(cpus)
             self.memory.set_mb(memory_mb)
+            self.gpus.setValue(pc_gpus())
 
         self.match_pc.clicked.connect(match_pc)
         resources.addRow("", self.match_pc)
@@ -157,6 +163,7 @@ class SetupDialog(QDialog):
         dashboard.lan_addresses.select(self.lan_addresses.addresses(), self.lan_addresses.hostname())
         dashboard.fields["cpus"].setValue(self.cpus.value())
         dashboard.fields["memory_mb"].set_mb(self.memory.mb())
+        dashboard.fields["gpus"].setValue(self.gpus.value())
         dashboard.python_path.setText(self.python.text().strip())
         if not dashboard.save_settings():
             self.status.setText(dashboard.message.text())

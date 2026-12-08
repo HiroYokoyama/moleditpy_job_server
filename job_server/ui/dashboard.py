@@ -59,6 +59,7 @@ from .units import MB_PER_GB, GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
+from ..gpus import count as pc_gpus
 from ..settings import Settings, pc_description, pc_resources, pc_size_label
 
 
@@ -503,12 +504,18 @@ class Dashboard(QDialog):
         self.metric_values = {}
         self.metric_bars = {}
         self.metric_trends = {}
+        self.metric_cards = {}
+        self.metrics_grid = metrics
+        self.gpu_detail = QLabel("")
+        self.gpu_detail.setStyleSheet("color: palette(placeholder-text);")
         for index, (key, title) in enumerate((
             ("running", "Running jobs"), ("cpu_usage", "CPU in use now (whole PC)"),
             ("cpu", "CPU cores reserved / budget"), ("pending", "Waiting jobs"),
             ("memory_usage", "Memory in use now (whole PC, usable)"), ("memory", "Memory reserved / budget"),
+            ("gpu_usage", "GPU in use now (busiest, NVIDIA)"), ("gpu", "GPUs reserved / budget"),
         )):
             card = QGroupBox(title)
+            self.metric_cards[key] = card
             card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             content = QHBoxLayout(card)
             # The plot runs up behind the figure: the number reads against its own history.
@@ -526,12 +533,19 @@ class Dashboard(QDialog):
             font.setBold(True)
             value.setFont(font)
             self.metric_values[key] = value
-            share = key in ("cpu", "memory", "cpu_usage", "memory_usage")
-            # Recent history under each figure, so a spike between glances still shows.
-            trend = Trend("%" if share else "", 100 if share else None)
-            column.addWidget(trend, 0, 0)
-            column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            self.metric_trends[key] = trend
+            share = key in ("cpu", "memory", "cpu_usage", "memory_usage", "gpu_usage", "gpu")
+            if key.startswith("gpu"):
+                # No GPU history is kept; the busiest GPU's figure and a line per GPU.
+                column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+                if key == "gpu_usage":
+                    column.addWidget(self.gpu_detail, 1, 0)
+                column.setRowStretch(2, 1)
+            else:
+                # Recent history under each figure, so a spike between glances still shows.
+                trend = Trend("%" if share else "", 100 if share else None)
+                column.addWidget(trend, 0, 0)
+                column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+                self.metric_trends[key] = trend
             if share:
                 gauge = Gauge()
                 content.addWidget(gauge)
@@ -540,7 +554,7 @@ class Dashboard(QDialog):
             else:
                 content.addStrut(Gauge().height())  # Count cards line up with dial cards.
             content.addLayout(column, 1)
-            metrics.addWidget(card, index // 3, index % 3)
+        self._place_metric_cards(False)
         layout.addLayout(metrics)
         under = QHBoxLayout()
         under.addStretch(1)
@@ -801,13 +815,13 @@ class Dashboard(QDialog):
         layout = QVBoxLayout(page)
         self.fields = {}
 
-        def number(key, maximum):
+        def number(key, maximum, minimum=1):
             if key.endswith("_mb"):
                 field = GBSpinBox(maximum)
                 field.set_mb(getattr(self.settings, key))
             else:
                 field = FocusSpinBox()
-                field.setRange(1, maximum)
+                field.setRange(minimum, maximum)
                 field.setValue(getattr(self.settings, key))
             self.fields[key] = field
             return field
@@ -913,12 +927,17 @@ class Dashboard(QDialog):
             ("storage_quota_mb", "Storage per user/job", 2147483647),
         ):
             limits.addRow(label, number(key, maximum))
+        # 0 for a PC whose jobs use no GPU; jobs asking for one are then refused.
+        gpu_field = number("gpus", 64, minimum=0)
+        gpu_field.setToolTip("NVIDIA GPUs jobs may reserve. Each job is pinned to its own with CUDA_VISIBLE_DEVICES.")
+        limits.addRow("GPU budget (NVIDIA)", gpu_field)
         cpus, memory_mb = pc_resources()
         self.match_pc_button = QPushButton(pc_size_label(gb(memory_mb)))
 
         def match_pc():
             self.fields["cpus"].setValue(cpus)
             self.fields["memory_mb"].set_mb(memory_mb)
+            self.fields["gpus"].setValue(pc_gpus())
 
         self.match_pc_button.clicked.connect(match_pc)
         limits.addRow("", self.match_pc_button)
@@ -1351,6 +1370,7 @@ class Dashboard(QDialog):
             self.metric_bars["cpu_usage"].setMark(cores_share)
             self._set_usage("cpu_usage", cpu_now, 100, limit=cores_share)
             self._set_usage("memory_usage", memory_now, 100)
+            self._show_gpus(resource)
             self._merge_history(data.get("history"))
             usernames = {u["id"]: u["username"] for u in data["users"]}
             self.usernames = usernames
@@ -1482,6 +1502,58 @@ class Dashboard(QDialog):
         self.span = span
         for trend in self.metric_trends.values():
             trend.set_span(*span)
+
+    def _place_metric_cards(self, gpus):
+        """Lay the cards out in half-rows. With the GPU row, the queue cards take
+        one and a half rows each so the first column has no empty cell under it;
+        without it the grid is the two rows it always was."""
+        grid = self.metrics_grid
+        for card in self.metric_cards.values():
+            grid.removeWidget(card)
+        queue_span = 3 if gpus else 2
+        placements = {
+            "running": (0, 0, queue_span), "pending": (queue_span, 0, queue_span),
+            "cpu_usage": (0, 1, 2), "cpu": (0, 2, 2),
+            "memory_usage": (2, 1, 2), "memory": (2, 2, 2),
+            "gpu_usage": (4, 1, 2), "gpu": (4, 2, 2),
+        }
+        for key, (row, column, span) in placements.items():
+            card = self.metric_cards[key]
+            visible = gpus or not key.startswith("gpu")
+            card.setVisible(visible)
+            if key in ("running", "pending"):
+                vertical = QSizePolicy.Policy.Preferred if gpus else QSizePolicy.Policy.Fixed
+                card.setSizePolicy(QSizePolicy.Policy.Preferred, vertical)
+            if visible:
+                grid.addWidget(card, row, column, span, 1)
+        self._gpu_row_shown = gpus
+
+    def _show_gpus(self, resource):
+        """The GPU cards, on a server that reports any. Nothing at all without them."""
+        usage = resource.get("gpu_usage") if isinstance(resource.get("gpu_usage"), list) else []
+        total = resource.get("gpus") if isinstance(resource.get("gpus"), int) else 0
+        shown = bool(usage or total)
+        if shown != getattr(self, "_gpu_row_shown", False):
+            self._place_metric_cards(shown)
+        if not shown:
+            return
+        self.metric_cards["gpu_usage"].setVisible(bool(usage))
+        self.metric_cards["gpu"].setVisible(bool(total))
+        reserved = resource.get("reserved_gpus") or 0
+        self.metric_values["gpu"].setText(f"{reserved} / {total}")
+        self._set_usage("gpu", reserved, total or None)
+        busy = [g.get("utilization_percent") for g in usage if isinstance(g.get("utilization_percent"), (int, float))]
+        top = max(busy) if busy else None
+        self.metric_values["gpu_usage"].setText("—" if top is None else f"{top:.0f}%")
+        self._set_usage("gpu_usage", top, 100)
+        lines = []
+        for g in usage:
+            utilization = g.get("utilization_percent")
+            line = f"GPU {g.get('index')}  " + ("—" if utilization is None else f"{utilization}%")
+            if isinstance(g.get("memory_used_mb"), int) and isinstance(g.get("memory_total_mb"), int):
+                line += f" · {gb(g['memory_used_mb'])} / {gb(g['memory_total_mb'])} GiB"
+            lines.append(line)
+        self.gpu_detail.setText("\n".join(lines))
 
     def _set_usage(self, key, used, budget, limit=None):
         """Colour by the share of ``limit`` (100% unless given): green, amber from 70%,
@@ -2572,6 +2644,14 @@ class Dashboard(QDialog):
         memory.set_mb(current.get("memory_mb", 512))
         form.addRow("CPU cores", cores)
         form.addRow("Memory", memory)
+        gpus = None
+        if self.settings.gpus or current.get("gpus"):
+            gpus = FocusSpinBox()
+            gpus.setRange(0, max(self.settings.gpus, int(current.get("gpus", 0))))
+            gpus.setValue(int(current.get("gpus", 0)))
+            # Its devices are fixed in the environment it started with.
+            gpus.setEnabled(not running)
+            form.addRow("GPUs", gpus)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
@@ -2579,6 +2659,8 @@ class Dashboard(QDialog):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         body = {"cpus_per_task": cores.value(), "memory_mb": round(memory.value() * MB_PER_GB)}
+        if gpus is not None and not running:
+            body["gpus"] = gpus.value()
         self.task(
             lambda: self.client.request("POST", f"/admin/jobs/{identifier}/resources", body),
             lambda _: self.refresh(),

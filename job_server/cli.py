@@ -675,6 +675,9 @@ def cmd_jobs(args, settings):
             ("State", lambda j: j.get("display_state", j["state"])),
             ("CPUs", lambda j: j["spec"]["resources"]["cpus_per_task"]),
             ("Memory", lambda j: _mb(j["spec"]["resources"]["memory_mb"])),
+            # Only when some job asks for GPUs, so a server without them lists as before.
+            *([("GPUs", lambda j: j["spec"]["resources"].get("gpus", 0))]
+              if any(j["spec"]["resources"].get("gpus") for j in jobs) else []),
             ("Created", lambda j: _time(j["created_at"])), ("Ended", lambda j: _time(j["ended_at"])),
             ("Note", lambda j: _one_line(j["spec"].get("note", ""))),
         ]
@@ -725,9 +728,12 @@ def cmd_jobs(args, settings):
             "cpus_per_task": current["cpus_per_task"] if args.cpus is None else args.cpus,
             "memory_mb": current["memory_mb"] if args.memory_mb is None else args.memory_mb,
         }
+        if args.gpus is not None:
+            body["gpus"] = args.gpus
         _request(client, "POST", admin_route + "/resources", body)
+        gpus = body.get("gpus", current.get("gpus", 0))
         print(f"Job {_short(job_id)} now reserves {body['cpus_per_task']} CPUs and "
-              f"{_mb(body['memory_mb'])}.")
+              f"{_mb(body['memory_mb'])}" + (f" and {gpus} GPU(s)." if gpus else "."))
     elif action == "owner":
         user = _find_user(client, args.username)
         _request(client, "POST", admin_route + "/owner", {"user_id": user["id"]})
@@ -953,6 +959,7 @@ def add_commands(sub):
                         "change what a waiting or running job reserves", [one])
     resources.add_argument("--cpus", type=int)
     resources.add_argument("--memory-mb", type=int)
+    resources.add_argument("--gpus", type=int)
     owner = _parser(actions, "owner", cmd_jobs, "give a job to another user", [one])
     owner.add_argument("username")
     force = _parser(actions, "force-run", cmd_jobs,

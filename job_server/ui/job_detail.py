@@ -151,7 +151,10 @@ class JobDetailDialog(QDialog):
                 "name": spec.get("name", "—"), "note": spec.get("note") or "—", "state": job.get("display_state", job["state"]),
                 "owner": owner, "id": job["id"], "priority": job.get("priority", 0),
                 "force": "Requested; dependencies still apply" if job.get("force_run") else "Not requested",
-                "resources": f"CPU {resources.get('cpus_per_task', '—')} · Memory {gb(resources.get('memory_mb'))} GiB · Wall time {resources.get('walltime_seconds', '—')} s",
+                "resources": f"CPU {resources.get('cpus_per_task', '—')} · Memory {gb(resources.get('memory_mb'))} GiB"
+                + (f" · GPU {resources['gpus']}" + (f" (device {', '.join(map(str, resources['gpu_devices']))})" if resources.get("gpu_devices") else "")
+                   if resources.get("gpus") else "")
+                + f" · Wall time {resources.get('walltime_seconds', '—')} s",
                 "dependency": (str(dependency) + (" · any completion" if spec.get("chain_any") else " · must succeed")) if dependency else "None",
                 "exit": job.get("exit_code") if job.get("exit_code") is not None else "—",
             }
