@@ -23,9 +23,16 @@ included. The note appears in the jobs list, in the job's details and in **Share
 so everyone signed in can read it — leave out anything they should not see. The server
 stores it and never runs or interprets it.
 
-Administrators can change a job's **Reservation** (cores and memory) in its details, while
-it waits or while it runs — for example to correct a mistaken request. For a running job
-the change counts at once; the running process itself is not touched.
+Administrators can change a job's **Reservation** (cores, memory and, on a server with
+GPUs, GPUs) in its details, while it waits or while it runs — for example to correct a
+mistaken request. For a running job the change counts at once; the running process itself
+is not touched. A running job's GPU count cannot change, because its devices were chosen
+when it started.
+
+On a server with NVIDIA GPUs the overview adds **GPU in use now** — the dial is the
+average of all GPUs, the graph has one line per GPU, and the key under it lists each GPU's
+use and memory — and **GPU budget**, the GPUs reserved out of those available. The submit
+form gains a **GPUs** field. Without GPUs neither appears.
 
 Click a job row to open it, and narrow the list by text or by state (unfinished, finished,
 failed or stopped). Each page has its own address, so the browser's Back and Forward move

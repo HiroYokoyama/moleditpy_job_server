@@ -1399,6 +1399,13 @@ class Dashboard(QDialog):
                 ], identifiers=[j["id"] for j in data["jobs"]],
             )
             self._note_tooltips()
+            # "· 1 GPU" made the reservation too long for the column set for
+            # cores and memory alone. Only ever widened, so a width the user
+            # dragged is not undone at every refresh.
+            header = self.jobs.horizontalHeader()
+            needed = self.jobs.sizeHintForColumn(5) + 12
+            if header.sectionSize(5) < needed:
+                header.resizeSection(5, needed)
             self._color_states()
             self._apply_job_filter()
             self._update_job_actions()

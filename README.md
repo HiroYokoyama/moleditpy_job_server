@@ -23,6 +23,10 @@ Python, and an administrator runs the server from MoleditPy or the command line.
 
 ## What it does
 
+- **GPUs (NVIDIA):** a job can reserve GPUs by count. The server gives it free devices and
+  sets `CUDA_VISIBLE_DEVICES`, so two jobs never land on the same GPU. The dashboards show
+  each GPU's use, one line per GPU. A PC without NVIDIA GPUs shows no GPU cards.
+  See [GPUs](docs/LIMITS.md#gpus).
 - **Queue:** CPU and memory budgets, priorities, dependencies, pause and force run. A job
   that only waits, such as a script watching for a file, can ask for 0 cores and 0 memory
   and then takes no share of the budget. A waiting job can be held (`POST /jobs/{id}/hold`)
@@ -56,7 +60,7 @@ process instead. A portable MoleditPy build needs a Python selected in **Setting
 
 ## Desktop window
 
-The administrator's console: a dashboard with live CPU and memory dials
+The administrator's console: a dashboard with live CPU, memory and GPU dials
 beside the reservations, the job list, and tabs for users and devices, the
 activity log and settings. Right-click a job, user or device for its
 actions. See [the desktop window](docs/DESKTOP_WINDOW.md).
@@ -107,7 +111,7 @@ its place among all jobs on the server. See [the Web UI](docs/WEB_UI.md),
 
 ## Limits
 
-CPU and memory budgets are **advisory**: they decide when jobs start, not
+CPU, memory and GPU budgets are **advisory**: they decide when jobs start, not
 what a job may use, and all jobs share the service OS account. See
 [limits](docs/LIMITS.md) and [Execution and limits](docs/EXECUTION.md).
 
