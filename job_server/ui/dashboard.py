@@ -542,8 +542,11 @@ class Dashboard(QDialog):
             column.addWidget(trend, 0, 0)
             column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             if key == "gpu_usage":
-                # A line per GPU under the busiest one's figure.
+                # The key to the lines, under the graph's time axis.
+                column.setVerticalSpacing(12)
                 column.addWidget(self.gpu_detail, 1, 0)
+                # Its height grows with the GPU count, so the card must too.
+                card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
             self.metric_trends[key] = trend
             if share:
                 gauge = Gauge()
