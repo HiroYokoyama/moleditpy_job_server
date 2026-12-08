@@ -63,6 +63,7 @@ function dial(key,value) {
 function renderGpus(resource) {
   const usage=Array.isArray(resource.gpu_usage)?resource.gpu_usage:[],total=Number.isInteger(resource.gpus)?resource.gpus:0;
   $('#gpu-now-card').hidden=!usage.length;$('#gpu-card').hidden=!total;
+  $('.metrics').classList.toggle('with-gpu',Boolean(usage.length||total));
   if(total){$('#gpu').textContent=(resource.reserved_gpus??0)+' / '+total;dial('gpu',share(resource.reserved_gpus??0,total));}
   if(!usage.length)return;
   const busy=usage.map(g=>g.utilization_percent).filter(v=>typeof v==='number');
