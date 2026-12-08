@@ -156,7 +156,8 @@ function drawGpuTrend(svg,width,height,hover) {
       if(point.x===null){drawing=false;continue;}
       path+=(drawing?'L':'M')+point.x.toFixed(1)+' '+point.y.toFixed(1);drawing=true;
     }
-    parts.push(svgElement('path',{class:'trend-line',d:path,style:'stroke:'+GPU_COLORS[index%GPU_COLORS.length]}));
+    // Through the CSSOM: the page's CSP blocks a style attribute, which left every line the default blue.
+    const line=svgElement('path',{class:'trend-line',d:path});line.style.stroke=GPU_COLORS[index%GPU_COLORS.length];parts.push(line);
   }
   const label=svgElement('text',{class:'trend-top-label',x:width-2,y:-3});label.textContent='100%';parts.push(label);
   if(hover)parts.push(svgElement('line',{class:'trend-cross',x1:hover.x,x2:hover.x,y1:0,y2:height}));
