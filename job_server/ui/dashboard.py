@@ -249,7 +249,10 @@ def reserved_text(job):
     cores = resources.get("cpus_per_task")
     if not isinstance(cores, int) or isinstance(cores, bool):
         return "—"
-    return f"{cores} core{'' if cores == 1 else 's'} · {gb(resources.get('memory_mb'))} GiB"
+    gpus = resources.get("gpus")
+    # Named only when the job asks for GPUs, so other rows read as before.
+    gpu = f" · {gpus} GPU{'' if gpus == 1 else 's'}" if isinstance(gpus, int) and gpus > 0 else ""
+    return f"{cores} core{'' if cores == 1 else 's'} · {gb(resources.get('memory_mb'))} GiB{gpu}"
 
 
 def elapsed_text(job, now):
