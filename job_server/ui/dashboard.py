@@ -537,18 +537,14 @@ class Dashboard(QDialog):
             value.setFont(font)
             self.metric_values[key] = value
             share = key in ("cpu", "memory", "cpu_usage", "memory_usage", "gpu_usage", "gpu")
-            if key.startswith("gpu"):
-                # No GPU history is kept; the busiest GPU's figure and a line per GPU.
-                column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-                if key == "gpu_usage":
-                    column.addWidget(self.gpu_detail, 1, 0)
-                column.setRowStretch(2, 1)
-            else:
-                # Recent history under each figure, so a spike between glances still shows.
-                trend = Trend("%" if share else "", 100 if share else None)
-                column.addWidget(trend, 0, 0)
-                column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-                self.metric_trends[key] = trend
+            # Recent history under each figure, so a spike between glances still shows.
+            trend = Trend("%" if share else "", 100 if share else None)
+            column.addWidget(trend, 0, 0)
+            column.addWidget(value, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            if key == "gpu_usage":
+                # A line per GPU under the busiest one's figure.
+                column.addWidget(self.gpu_detail, 1, 0)
+            self.metric_trends[key] = trend
             if share:
                 gauge = Gauge()
                 content.addWidget(gauge)
@@ -1485,7 +1481,8 @@ class Dashboard(QDialog):
             self.detail_dialog.invalidate("Connection unavailable. Sign in and refresh to view this job.")
 
     # Where each figure sits in a history sample from the server.
-    HISTORY_COLUMNS = {"running": 1, "pending": 2, "cpu_usage": 3, "memory_usage": 4, "cpu": 5, "memory": 6}
+    HISTORY_COLUMNS = {"running": 1, "pending": 2, "cpu_usage": 3, "memory_usage": 4, "cpu": 5, "memory": 6,
+                       "gpu_usage": 7, "gpu": 8}
 
     def _merge_history(self, history):
         if not history:
@@ -1498,7 +1495,9 @@ class Dashboard(QDialog):
         gap = 3 * history.get("interval", 10)
         for key, column in self.HISTORY_COLUMNS.items():
             self.metric_trends[key].set_samples(
-                [(row[0], row[column]) for row in self.history_rows], gap=gap
+                # A server from before the GPU fields sends shorter rows.
+                [(row[0], row[column] if len(row) > column else None) for row in self.history_rows],
+                gap=gap,
             )
 
     def _set_span(self, span):

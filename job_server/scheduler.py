@@ -33,7 +33,9 @@ class Scheduler:
         self.thread = None
         self.children = []
         self.maintenance = Maintenance(db, jobs, settings, self.supervisor_alive)
-        self.history = ResourceHistory(self.resources, host_usage)
+        self.history = ResourceHistory(
+            self.resources, lambda: {**host_usage(), "gpu_usage": gpus.readings()}
+        )
 
     def start(self):
         if self.thread and self.thread.is_alive():

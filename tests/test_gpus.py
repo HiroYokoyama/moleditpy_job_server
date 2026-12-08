@@ -214,3 +214,33 @@ def test_reserved_text_names_gpus_only_when_asked():
     assert reserved_text(plain) == "4 cores · 8.0 GiB"
     plain["spec"]["resources"]["gpus"] = 2
     assert reserved_text(plain) == "4 cores · 8.0 GiB · 2 GPUs"
+
+
+def test_history_records_the_busiest_gpu_and_the_reserved_share():
+    from job_server.history import FIELDS, ResourceHistory
+
+    usage = [{"utilization_percent": 40}, {"utilization_percent": 90}, {"utilization_percent": None}]
+    history = ResourceHistory(
+        lambda: {"running": 1, "pending": 0, "gpus": 4, "reserved_gpus": 1},
+        lambda: {"gpu_usage": usage},
+        clock=lambda: 100.0,
+    )
+    row = history.sample()
+    assert len(row) == len(FIELDS)
+    assert row[FIELDS.index("gpu_percent")] == 90
+    assert row[FIELDS.index("reserved_gpu_percent")] == 25.0
+
+
+def test_history_without_gpus_records_none():
+    from job_server.history import FIELDS, ResourceHistory
+
+    history = ResourceHistory(lambda: {"running": 0, "pending": 0}, lambda: {}, clock=lambda: 1.0)
+    row = history.sample()
+    assert row[FIELDS.index("gpu_percent")] is None
+    assert row[FIELDS.index("reserved_gpu_percent")] is None
+
+
+def test_the_dashboard_reads_history_from_an_older_server(dashboard):
+    old_row = [1.0, 1, 0, 10.0, 20.0, 30.0, 40.0]
+    dashboard._merge_history({"samples": [old_row], "interval": 10})
+    assert dashboard.history_rows[-1] == old_row

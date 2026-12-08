@@ -33,7 +33,7 @@ function clearList(container) { container.replaceChildren(); delete container.da
 function setText(element,value) { if(element.textContent!==value)element.textContent=value; }
 // Dials and trend lines for the overview figures. The server records its load every
 // few seconds whether or not anyone is signed in; this tab fetches it a little at a time.
-const TRENDS={running:1,pending:2,'cpu-now':3,'memory-now':4,cpu:5,memory:6};
+const TRENDS={running:1,pending:2,'cpu-now':3,'memory-now':4,cpu:5,memory:6,'gpu-now':7,gpu:8};
 // The web overview always shows the last five minutes.
 // skew: how far the server's clock is ahead of this browser's. Samples carry the server's
 // time, so the plots measure 'now' by its clock; otherwise the lines run off the cards.

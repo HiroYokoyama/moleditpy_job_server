@@ -13,9 +13,12 @@ from collections import deque
 INTERVAL = 10
 KEEP_SECONDS = 6 * 60 * 60
 # Each sample: time, running, waiting, CPU in use %, memory in use %,
-# CPU reserved %, memory reserved %. Arrays rather than objects keep six hours small.
+# CPU reserved %, memory reserved %, busiest GPU in use %, GPUs reserved %.
+# Arrays rather than objects keep six hours small. New fields go on the end, so
+# a client that knows only the first seven reads them where they always were.
 FIELDS = ("time", "running", "pending", "cpu_percent", "memory_percent",
-          "reserved_cpu_percent", "reserved_memory_percent")
+          "reserved_cpu_percent", "reserved_memory_percent",
+          "gpu_percent", "reserved_gpu_percent")
 
 
 def share(used, total):
@@ -23,6 +26,13 @@ def share(used, total):
         return round(max(0.0, min(100.0, 100.0 * used / total)), 1)
     except (TypeError, ZeroDivisionError):
         return None
+
+
+def busiest_gpu(usage):
+    """The highest GPU utilisation in a reading, or None without GPUs."""
+    values = [g.get("utilization_percent") for g in usage or ()
+              if isinstance(g.get("utilization_percent"), (int, float))]
+    return max(values) if values else None
 
 
 class ResourceHistory:
@@ -40,6 +50,8 @@ class ResourceHistory:
             reading.get("cpu_percent"), reading.get("memory_percent"),
             share(reading.get("reserved_cpus"), reading.get("cpus")),
             share(reading.get("reserved_memory_mb"), reading.get("memory_mb")),
+            busiest_gpu(reading.get("gpu_usage")),
+            share(reading.get("reserved_gpus"), reading.get("gpus")),
         )
         with self.lock:
             self.samples.append(row)
