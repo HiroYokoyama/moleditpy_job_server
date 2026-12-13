@@ -3,6 +3,12 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.10.2 — 2026-12-14
+
+- Metadata release: re-released to refresh the Zenodo record so it
+  picks up the CITATION.cff author metadata from 1.10.1. No code or
+  behaviour changes.
+
 ## 1.10.1 — 2026-12-14
 
 - Metadata release: added CITATION.cff so Zenodo records list the
