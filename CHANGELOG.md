@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.10.1 — 2026-12-14
+
+- Metadata release: added CITATION.cff so Zenodo records list the
+  correct author. No code or behaviour changes.
+
 ## 1.10.0 — 2026-12-09
 
 - NVIDIA GPUs can be reserved. A job asks for a number of GPUs, the administrator sets how many the server may hand out, and a job that starts is pinned to free devices through `CUDA_VISIBLE_DEVICES`. A waiting job holds until enough are free; a forced job shares busy ones. `/capabilities` lists `gpus`, so a client can tell an older server apart.
