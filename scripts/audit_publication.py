@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = [
-    rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
     rb"github_pat_[A-Za-z0-9_]{20,}",
     rb"gh[pousr]_[A-Za-z0-9]{20,}",
     rb"AKIA[A-Z0-9]{16}",
