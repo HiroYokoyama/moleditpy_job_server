@@ -1364,6 +1364,9 @@ class Dashboard(QDialog):
 
     def refresh(self):
         self._watch_current_task()
+        # The setup guide's own calls run meanwhile; only their lost results are collected.
+        if self.setup_dialog is not None and self.setup_dialog.isVisible():
+            return
         if self._pending_lifecycle:
             # Only a start, stop or restart that has begun is waited out; one queued
             # behind a call that never returns would otherwise never begin.
@@ -2525,7 +2528,6 @@ class Dashboard(QDialog):
 
         if self.setup_dialog is None or not self.setup_dialog.isVisible():
             self.setup_dialog = SetupDialog(self)
-        self.timer.stop()
         self.setup_dialog.show()
         self.setup_dialog.raise_()
         self.setup_dialog.activateWindow()
