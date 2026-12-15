@@ -140,16 +140,72 @@ def test_install_launcher_writes_an_entry_named_after_the_app_id(tmp_path, monke
     assert fields["Icon"] == str(icon)
     assert fields["Path"] == str(package.parent)
     config = str((tmp_path / "my config.json").resolve())
-    assert fields["Exec"].endswith(
-        f' -m {package.name} gui --config "{config}"'.replace("\\", "\\\\")
-    )
+    assert exec_arguments(fields["Exec"])[1:] == ["-m", package.name, "gui", "--config", config]
+
+
+def exec_arguments(value):
+    """Read an Exec value back as the Desktop Entry specification describes."""
+    assert "\n" not in value, "a key's value is one line"
+    escapes = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    text, index = "", 0
+    while index < len(value):
+        if value[index] == "\\":
+            text += escapes[value[index + 1]]
+            index += 2
+        else:
+            text += value[index]
+            index += 1
+    arguments, current, quoted, index = [], None, False, 0
+    while index < len(text):
+        char = text[index]
+        if quoted and char == "\\":
+            assert text[index + 1] in '"`$\\'
+            current += text[index + 1]
+            index += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+            current = current or ""
+        elif char == " " and not quoted:
+            if current is not None:
+                arguments.append(current)
+            current = None
+        elif char == "%":
+            assert text[index + 1] == "%", "a lone % is a field code"
+            current = (current or "") + "%"
+            index += 1
+        else:
+            assert quoted or char not in "\t\n\"'\\><~|&;$*?#()`"
+            current = (current or "") + char
+        index += 1
+    assert not quoted
+    if current is not None:
+        arguments.append(current)
+    return arguments
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "/usr/bin/python3",
+        '/opt/my env/$x"%',
+        "/home/user01/env%1/bin/python",
+        "C:\\a b\\`c`",
+        "a\nb",
+    ],
+)
+def test_desktop_quote_reads_back_as_the_same_argument(argument):
+    from job_server.ui.standalone import _desktop_quote
+
+    assert exec_arguments(_desktop_quote(argument) + " next") == [argument, "next"]
 
 
 def test_desktop_quote_escapes_the_reserved_characters():
     from job_server.ui.standalone import _desktop_quote
 
     assert _desktop_quote("/usr/bin/python3") == "/usr/bin/python3"
-    assert _desktop_quote('/opt/my env/$x"%') == r'"/opt/my env/\$x\"%%"'
+    assert _desktop_quote('/opt/my env/$x"%') == r'"/opt/my env/\\$x\\"%%"'
+    assert _desktop_quote("/home/user01/env%1/bin/python") == "/home/user01/env%%1/bin/python"
 
 
 def test_install_launcher_can_skip_the_desktop_icon(tmp_path):
