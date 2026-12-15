@@ -585,3 +585,48 @@ def test_a_linked_session_file_is_not_read(tmp_path):
         pytest.skip("Creating a symbolic link needs a privilege this account lacks")
     assert cli._client(settings).token is None
     cli._CLIENTS.clear()
+
+
+class PagedClient:
+    """A server holding *count* jobs that sends at most 1000 per request."""
+
+    def __init__(self, count, everyone=True):
+        self.rows = [
+            job_row(f"{index:08x}" + JOB[8:], state="RUNNING" if index % 700 == 0 else "DONE")
+            for index in range(count)
+        ]
+        self.everyone, self.sent = everyone, []
+
+    def request(self, method, path, body=None):
+        self.sent.append((method, path, body))
+        if method == "POST":
+            return {}
+        if path.startswith("/admin/jobs") and not self.everyone:
+            raise cli.CliError("Administrator required.")
+        query = dict(part.split("=") for part in path.split("?", 1)[1].split("&"))
+        limit, offset = int(query["limit"]), int(query.get("offset", 0))
+        assert limit <= 1000
+        return self.rows[offset : offset + limit]
+
+
+@pytest.mark.parametrize("everyone", [True, False])
+def test_an_old_job_is_found_past_the_first_thousand(monkeypatch, tmp_path, everyone):
+    settings = Settings(data_dir=str(tmp_path))
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: settings))
+    client = PagedClient(2500, everyone)
+    monkeypatch.setattr(cli, "_signed_client", lambda args, settings: client)
+    old = client.rows[2345]["id"]
+    assert run(monkeypatch, "jobs", "hold", old[:8]) == 0
+    assert client.sent[-1][:2] == ("POST", f"/jobs/{old}/hold")
+
+
+def test_a_state_filter_looks_past_the_newest_page(monkeypatch, tmp_path, capsys):
+    settings = Settings(data_dir=str(tmp_path))
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: settings))
+    client = PagedClient(2500)
+    monkeypatch.setattr(cli, "_signed_client", lambda args, settings: client)
+    assert run(monkeypatch, "jobs", "list", "--all", "--state", "RUNNING", "--json") == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert [job["id"] for job in listed] == [client.rows[i]["id"] for i in (0, 700, 1400, 2100)]
+    assert run(monkeypatch, "jobs", "list", "--all", "--limit", "1500", "--json") == 0
+    assert len(json.loads(capsys.readouterr().out)) == 1500

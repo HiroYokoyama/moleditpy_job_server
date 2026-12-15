@@ -11,6 +11,7 @@ from the command line.
 
 import argparse
 import getpass
+import itertools
 import json
 import contextlib
 import os
@@ -634,8 +635,27 @@ def cmd_queue(args, settings):
     return 0
 
 
-def _job_list(client, everyone, limit=1000):
-    return _request(client, "GET", ("/admin/jobs" if everyone else "/jobs") + f"?limit={limit}")
+def _jobs(client, everyone, page=1000):
+    """Every job, newest first, read a page at a time: the server sends at most 1000."""
+    route = "/admin/jobs" if everyone else "/jobs"
+    offset, seen = 0, set()
+    while True:
+        rows = _request(client, "GET", f"{route}?limit={page}&offset={offset}")
+        # A job submitted meanwhile moves the rest down a place; skip the repeat.
+        fresh = [job for job in rows if job["id"] not in seen]
+        seen.update(job["id"] for job in fresh)
+        yield from fresh
+        if len(rows) < page or not fresh:
+            return
+        offset += len(rows)
+
+
+def _job_list(client, everyone, limit, wanted=None):
+    """The newest *limit* jobs, only those in a *wanted* state if given."""
+    jobs = _jobs(client, everyone, page=1000 if wanted else max(1, min(limit, 1000)))
+    if wanted:
+        jobs = (j for j in jobs if j["state"] in wanted or j.get("display_state") in wanted)
+    return list(itertools.islice(jobs, max(0, limit)))
 
 
 def _resolve_job(client, text):
@@ -648,10 +668,9 @@ def _resolve_job(client, text):
     if len(text) < 4:
         raise CliError("Give at least the first 4 characters of the job ID")
     try:
-        jobs = _job_list(client, True)
-    except CliError:
-        jobs = _job_list(client, False)  # not an administrator: own jobs only
-    matches = [job["id"] for job in jobs if job["id"].startswith(text)]
+        matches = [job["id"] for job in _jobs(client, True) if job["id"].startswith(text)]
+    except CliError:  # not an administrator: own jobs only
+        matches = [job["id"] for job in _jobs(client, False) if job["id"].startswith(text)]
     if len(matches) != 1:
         raise CliError(
             f"No job ID starts with {text!r}"
@@ -705,10 +724,8 @@ def cmd_jobs(args, settings):
     client = _signed_client(args, settings)
     action = getattr(args, "jobs_action", None) or "list"
     if action == "list":
-        jobs = _job_list(client, args.all, args.limit)
-        if args.state:
-            wanted = {s.upper() for s in args.state}
-            jobs = [j for j in jobs if j["state"] in wanted or j.get("display_state") in wanted]
+        wanted = {s.upper() for s in args.state or ()}
+        jobs = _job_list(client, args.all, args.limit, wanted)
         if args.json:
             _json(jobs)
             return 0
