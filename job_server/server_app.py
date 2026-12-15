@@ -30,6 +30,24 @@ class CoordinatedServer(uvicorn.Server):
         yield
 
 
+@contextmanager
+def stopping_on_signals(stop):
+    """Call ``stop`` on SIGINT or SIGTERM, so ``serve`` still closes down in its own ``finally``.
+
+    Uvicorn's own handling re-raises the signal after shutting down, which ends
+    the process before the database is closed and the stop is logged.
+    """
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGINT, signal.SIGTERM):
+            previous[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 async def run_listeners(app, servers, groups):
     async def run(server, streams):
         try:
@@ -84,16 +102,8 @@ def run_https(app, config, settings, http_streams):
             server.should_exit = True
 
     app.state.shutdown = stop
-    previous = {}
-    if threading.current_thread() is threading.main_thread():
-        for number in (signal.SIGINT, signal.SIGTERM):
-            previous[number] = signal.signal(number, stop)
-    try:
-        with tls_listener_sockets(settings) as secure_streams:
-            asyncio.run(run_listeners(app, servers, [http_streams, secure_streams]))
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+    with stopping_on_signals(stop), tls_listener_sockets(settings) as secure_streams:
+        asyncio.run(run_listeners(app, servers, [http_streams, secure_streams]))
 
 
 def serve(settings):
@@ -144,9 +154,14 @@ def serve(settings):
             if settings.lan_tls:
                 run_https(app, config, settings, streams)
             else:
-                server = uvicorn.Server(config)
-                app.state.shutdown = lambda: setattr(server, "should_exit", True)
-                server.run(sockets=streams)
+                server = CoordinatedServer(config)
+
+                def stop(*args):
+                    server.should_exit = True
+
+                app.state.shutdown = stop
+                with stopping_on_signals(stop):
+                    server.run(sockets=streams)
     finally:
         app.state.db.close()
         logging.info("Job Server %s stopped (pid %d)", PLUGIN_VERSION, os.getpid())
