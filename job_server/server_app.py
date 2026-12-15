@@ -126,6 +126,7 @@ def serve(settings):
     (settings.root / "logs").mkdir(exist_ok=True, mode=0o700)
     logging.basicConfig(
         filename=settings.root / "logs" / "daemon.log",
+        encoding="utf-8",
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt=TIME_FORMAT,

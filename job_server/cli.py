@@ -47,7 +47,12 @@ class _SafeStream:
         self._stream = stream
 
     def write(self, text):
-        return self._stream.write(safe_text(text))
+        text = safe_text(text)
+        # Piped on Windows, output is in the ANSI code page, which lacks most characters.
+        encoding = getattr(self._stream, "encoding", None)
+        if encoding:
+            text = text.encode(encoding, "replace").decode(encoding)
+        return self._stream.write(text)
 
     def __getattr__(self, name):
         return getattr(self._stream, name)
