@@ -13,6 +13,12 @@ from job_server.__main__ import main
 from job_server.settings import Settings
 
 
+@pytest.fixture(autouse=True)
+def fresh_clients(monkeypatch):
+    """Each test starts with no remembered clients, even after one that failed half way."""
+    monkeypatch.setattr(cli, "_CLIENTS", [])
+
+
 def run(monkeypatch, *argv):
     monkeypatch.setattr(sys, "argv", ["moleditpy-job-server", *argv])
     return main()
@@ -456,7 +462,6 @@ def test_a_saved_token_is_reused_and_protected(tmp_path):
         assert cli.session_path(settings).stat().st_mode & 0o077 == 0
     client = cli._client(settings)
     assert client.token == "saved-token" and client.cached_session
-    cli._CLIENTS.clear()
 
 
 def test_an_expired_or_foreign_session_is_not_used(tmp_path):
@@ -475,7 +480,6 @@ def test_an_expired_or_foreign_session_is_not_used(tmp_path):
     save_key(cli.key_path(settings), "device-2", "server-1", Ed25519PrivateKey.generate())
     assert cli._client(settings).token is None
     assert not cli.session_path(settings).exists()
-    cli._CLIENTS.clear()
 
 
 def test_a_refused_saved_token_signs_in_once_with_the_key(tmp_path, monkeypatch):
@@ -495,7 +499,6 @@ def test_a_refused_saved_token_signs_in_once_with_the_key(tmp_path, monkeypatch)
     monkeypatch.setattr(client, "request", request)
     assert cli._request(client, "GET", "/me") == {"ok": True}
     assert seen == ["saved-token", None] and not client.cached_session
-    cli._CLIENTS.clear()
 
 
 # --- terminal safety -----------------------------------------------------------------
@@ -584,7 +587,6 @@ def test_a_linked_session_file_is_not_read(tmp_path):
     except OSError:
         pytest.skip("Creating a symbolic link needs a privilege this account lacks")
     assert cli._client(settings).token is None
-    cli._CLIENTS.clear()
 
 
 class PagedClient:
