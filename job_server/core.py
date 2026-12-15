@@ -45,8 +45,14 @@ _WINDOWS_WORD = re.compile(r"[\w%+=:./\\-]*", re.ASCII)
 _WINDOWS_BARE = re.compile(r"\w[\w%+=:./\\-]*", re.ASCII)
 
 
+#: PowerShell reads the typographic single quotes U+2018-U+201B as ' too.
+_WINDOWS_SINGLE_QUOTE = re.compile("['\u2018-\u201b]")
+
+
 def _quote_windows(word):
-    return word if _WINDOWS_BARE.fullmatch(word) else "'" + word.replace("'", "''") + "'"
+    if _WINDOWS_BARE.fullmatch(word):
+        return word
+    return "'" + _WINDOWS_SINGLE_QUOTE.sub(lambda match: match.group(0) * 2, word) + "'"
 
 
 def render_command(template, values, windows=False):
