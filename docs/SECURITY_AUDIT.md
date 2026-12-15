@@ -67,7 +67,8 @@ aggregate output storage is not currently charged per user. Expired staging jobs
 and retained job metadata can consume storage. Use OS quotas and monitor disk space.
 The TLS proxy must enforce read/write deadlines and per-client connection limits.
 Browser transfer hashing buffers files in memory. Authentication rate limiting uses
-the socket peer, which is shared when requests arrive through a local proxy.
+the socket peer; a loopback peer, shared by the clients of a local proxy, is limited
+per account and device as well, with a larger limit for the peer as a whole.
 
 Windows-hosted WSL execution has source/adapter review, not end-to-end acceptance on
 this host. WSL is not an isolation boundary against the Windows host. Native CI

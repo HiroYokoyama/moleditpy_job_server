@@ -15,7 +15,7 @@ from pathlib import Path
 from starlette.exceptions import HTTPException
 
 from . import PLUGIN_VERSION, gpus
-from .auth import Auth
+from .auth import SHARED_ADDRESS_LIMIT, Auth
 from .core import build_wrapper
 from .db import Database
 from .errors import ServerError, reject
@@ -221,8 +221,18 @@ def create_app(settings=None, dispatch=True):
             return None
         return value
 
-    def limited(request):
-        auth.rate_limit(client(request))
+    def limited(request, subject):
+        address = client(request)
+        try:
+            shared = ipaddress.ip_address(address).is_loopback
+        except ValueError:
+            shared = False
+        if shared:
+            # Behind Tailscale Serve every client arrives from loopback, so one
+            # user's sign-ins must not use up everyone else's attempts.
+            auth.rate_limit(f"{address} {subject}", (address, SHARED_ADDRESS_LIMIT))
+        else:
+            auth.rate_limit(address)
 
     prefix = "/api/v1"
 
@@ -293,7 +303,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/auth/login")
     def login(body: Login, request: Request):
-        limited(request)
+        limited(request, "user:" + body.username)
         return auth.login(
             body.username,
             body.password,
@@ -305,7 +315,7 @@ def create_app(settings=None, dispatch=True):
     def web_login(body: Login, request: Request):
         if not settings.web_ui:
             reject(404, "not_found", "Web sign-in is disabled")
-        limited(request)
+        limited(request, "user:" + body.username)
         return auth.login(
             body.username,
             body.password,
@@ -325,14 +335,14 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/auth/challenge")
     def challenge(body: Challenge, request: Request):
-        limited(request)
+        limited(request, "device:" + body.device_id)
         return auth.challenge(
             body.device_id, address=client(request), tailscale_user=tailscale_user(request)
         )
 
     @app.post(prefix + "/auth/token")
     def token(body: Token, request: Request):
-        limited(request)
+        limited(request, "device:" + body.device_id)
         return auth.token(
             body.device_id,
             body.nonce,
@@ -356,7 +366,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/me/password")
     def change_password(body: PasswordChange, request: Request, p=Depends(principal)):
-        limited(request)
+        limited(request, "user:" + p["username"])
         return auth.change_password(
             p,
             body.current_password,

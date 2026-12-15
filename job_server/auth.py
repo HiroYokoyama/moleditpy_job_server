@@ -83,6 +83,14 @@ def signing_message(server_id, device_id, nonce):
     ).encode()
 
 
+#: Sign-in attempts a minute per bucket.
+RATE_LIMIT = 20
+#: Attempts a minute from a loopback address, which Tailscale Serve and other
+#: local proxies give every client they forward; each account and device
+#: there also has its own RATE_LIMIT bucket.
+SHARED_ADDRESS_LIMIT = 200
+
+
 class Auth:
     def __init__(self, db, settings):
         self.db, self.settings = db, settings
@@ -91,7 +99,12 @@ class Auth:
         self.limited_logged = {}  # address -> when its refusals were last recorded
         self.dummy_hash = password_hash(secrets.token_urlsafe(24))
 
-    def rate_limit(self, address):
+    def rate_limit(self, *buckets):
+        """Count one sign-in attempt in every bucket, or refuse it when any is full.
+
+        A bucket is a key, allowing RATE_LIMIT attempts a minute, or a (key, limit) pair.
+        """
+        buckets = [(b, RATE_LIMIT) if isinstance(b, str) else b for b in buckets]
         with self.rate_lock:
             now = time.monotonic()
             if len(self.attempts) > 4096:
@@ -99,22 +112,27 @@ class Auth:
                     deque, {k: v for k, v in self.attempts.items() if v and v[-1] > now - 60}
                 )
                 self.limited_logged = {k: v for k, v in self.limited_logged.items() if v > now - 60}
-            history = self.attempts[address]
-            while history and history[0] < now - 60:
-                history.popleft()
-            limited = len(history) >= 20
-            if not limited:
-                history.append(now)
+            full = None
+            for key, limit in buckets:
+                history = self.attempts[key]
+                while history and history[0] < now - 60:
+                    history.popleft()
+                if full is None and len(history) >= limit:
+                    full = key
+            if full is None:
+                for key, _ in buckets:
+                    self.attempts[key].append(now)
             # Every attempt that gets past the limit is recorded where it fails;
-            # the refusals themselves are recorded once a minute per address,
+            # the refusals themselves are recorded once a minute per bucket,
             # so an attack still shows without one row per request.
-            record = limited and self.limited_logged.get(address, -60.0) <= now - 60
+            record = full is not None and self.limited_logged.get(full, -60.0) <= now - 60
             if record:
-                self.limited_logged[address] = now
+                self.limited_logged[full] = now
         if record:
-            # An address, or "password:<user id>" for the password-change limit.
-            self.failure("auth_rate_limited", None, source=address)
-        if limited:
+            # An address, an address and the account or device signing in from
+            # behind a shared one, or "password:<user id>" for password changes.
+            self.failure("auth_rate_limited", None, source=full)
+        if full is not None:
             reject(429, "rate_limit", "Authentication rate limit exceeded")
 
     def failure(self, event, actor=None, **details):
