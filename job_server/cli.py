@@ -975,6 +975,11 @@ def add_commands(sub):
     yes.add_argument("-y", "--yes", action="store_true", help="answer yes to confirmations")
     as_json = argparse.ArgumentParser(add_help=False)
     as_json.add_argument("--json", action="store_true", help="print JSON")
+    # A subcommand's own default would replace the value given before it ("queue --json show").
+    sub_json = argparse.ArgumentParser(add_help=False)
+    sub_json.add_argument(
+        "--json", action="store_true", default=argparse.SUPPRESS, help="print JSON"
+    )
 
     _parser(sub, "start", cmd_start, "start the server in the background")
     for name, handler, text in (
@@ -1021,24 +1026,29 @@ def add_commands(sub):
         ("pause", "keep waiting jobs from starting"),
         ("resume", "let waiting jobs start again"),
     ):
-        _parser(actions, name, cmd_queue, text, [as_json])
+        _parser(actions, name, cmd_queue, text, [sub_json])
 
     jobs = _parser(sub, "jobs", cmd_jobs, "list and manage jobs")
     actions = jobs.add_subparsers(dest="jobs_action")
     listing = _parser(
-        actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)", [as_json]
+        actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)", [sub_json]
     )
     for target in (jobs, listing):
-        target.add_argument("--all", action="store_true", help="every user's jobs (administrator)")
-        target.add_argument("--state", action="append", help="only this state (repeatable)")
+        unset = {"default": argparse.SUPPRESS} if target is listing else {}
         target.add_argument(
-            "--limit", type=int, default=100, help="at most this many (default 100)"
+            "--all", action="store_true", help="every user's jobs (administrator)", **unset
+        )
+        target.add_argument(
+            "--state", action="append", help="only this state (repeatable)", **unset
+        )
+        target.add_argument(
+            "--limit", type=int, help="at most this many (default 100)", **{"default": 100, **unset}
         )
         if target is jobs:
             target.add_argument("--json", action="store_true", help="print JSON")
     one = argparse.ArgumentParser(add_help=False)
     one.add_argument("job", help="job ID, or its first characters")
-    _parser(actions, "show", cmd_jobs, "show one job", [one, as_json])
+    _parser(actions, "show", cmd_jobs, "show one job", [one, sub_json])
     log = _parser(actions, "log", cmd_jobs, "print a job's log", [one])
     log.add_argument("-f", "--follow", action="store_true", help="keep printing until it ends")
     log.add_argument("--tail", type=int, metavar="BYTES", help="start this many bytes from the end")
@@ -1078,7 +1088,7 @@ def add_commands(sub):
         sub, "users", cmd_users, "list and manage user accounts (administrator)", [as_json]
     )
     actions = users.add_subparsers(dest="users_action")
-    _parser(actions, "list", cmd_users, "list users", [as_json])
+    _parser(actions, "list", cmd_users, "list users", [sub_json])
     name = argparse.ArgumentParser(add_help=False)
     name.add_argument("username")
     add = _parser(actions, "add", cmd_users, "add a user; the password is asked for", [name])
@@ -1095,7 +1105,7 @@ def add_commands(sub):
 
     devices = _parser(sub, "devices", cmd_devices, "list or revoke registered devices", [as_json])
     actions = devices.add_subparsers(dest="devices_action")
-    _parser(actions, "list", cmd_devices, "list devices", [as_json])
+    _parser(actions, "list", cmd_devices, "list devices", [sub_json])
     revoke = _parser(actions, "revoke", cmd_devices, "revoke a device", [yes])
     revoke.add_argument("device", help="device ID, or its first characters")
 
