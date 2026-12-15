@@ -19,7 +19,7 @@ from .auth import Auth
 from .core import build_wrapper
 from .db import Database
 from .errors import ServerError, reject
-from .files import contained, is_link, open_regular, sha256
+from .files import contained, is_link, open_regular, stream_sha256
 from .instance import InstanceLock
 from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
@@ -545,7 +545,9 @@ def create_app(settings=None, dispatch=True):
                 if start >= size or end < start:
                     reject(416, "invalid_range", "Range is outside file")
             # Invalid ranges must not force hashing a potentially large result.
-            digest = sha256(target)
+            # The digest covers [0, size) of this descriptor, the snapshot whose
+            # length is sent, so a file a running job is still writing verifies.
+            digest = stream_sha256(stream, size)
         except BaseException:
             stream.close()
             raise

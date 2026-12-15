@@ -144,6 +144,21 @@ def sha256(path, stop=None):
     return digest.hexdigest()
 
 
+def stream_sha256(stream, size):
+    """SHA-256 of the first ``size`` bytes of an open file, read through it.
+
+    Hashing what the descriptor holds up to one fstat size keeps the digest
+    and the length sent with it from one snapshot of a file still growing.
+    """
+    digest = hashlib.sha256()
+    stream.seek(0)
+    remaining = size
+    while remaining and (chunk := stream.read(min(1024 * 1024, remaining))):
+        digest.update(chunk)
+        remaining -= len(chunk)
+    return digest.hexdigest()
+
+
 def disk_usage(root):
     """Total size of the regular files under a folder, in bytes.
 

@@ -21,7 +21,15 @@ class Response(io.BytesIO):
         return False
 
 
-def client_for(content, *, digest=None, listed_size=None, status=200, content_range=None):
+def client_for(
+    content,
+    *,
+    digest=None,
+    listed_size=None,
+    status=200,
+    content_range=None,
+    content_length=None,
+):
     client = JobServerClient("http://127.0.0.1:8766")
     client.token = "token"
     client._ensure_auth = lambda route: None
@@ -37,6 +45,8 @@ def client_for(content, *, digest=None, listed_size=None, status=200, content_ra
         ranges.append(wanted)
         start = int(wanted.split("=")[1].rstrip("-")) if wanted else 0
         headers = {"X-SHA256": hashlib.sha256(content).hexdigest() if digest is None else digest}
+        if content_length is not None:
+            headers["Content-Length"] = str(content_length)
         if wanted:
             headers["Content-Range"] = (
                 content_range or f"bytes {start}-{len(content) - 1}/{len(content)}"
@@ -90,8 +100,39 @@ def test_a_full_size_leftover_is_fetched_again(tmp_path):
     assert (tmp_path / "result.out").read_bytes() == b"fresh data!"
 
 
-def test_a_file_that_grew_after_listing_is_refused(tmp_path):
+def test_a_file_that_grew_after_listing_downloads_at_its_answered_size(tmp_path):
+    content = b"longer than listed"
+    client, _, _ = client_for(content, listed_size=4, content_length=len(content))
+    client.download(JOB, "result.out", tmp_path / "result.out")
+    assert (tmp_path / "result.out").read_bytes() == content
+
+
+def test_a_growing_file_resumes_to_the_size_in_the_content_range(tmp_path):
+    content = b"0123456789" * 10
+    (tmp_path / "result.out.partial").write_bytes(content[:40])
+    client, _, ranges = client_for(content, listed_size=50)
+    client.download(JOB, "result.out", tmp_path / "result.out")
+    assert ranges == ["bytes=40-"]
+    assert (tmp_path / "result.out").read_bytes() == content
+
+
+def test_a_body_longer_than_its_content_length_is_refused(tmp_path):
+    client, _, _ = client_for(b"longer than answered", content_length=4)
+    with pytest.raises(ValueError, match="exceeded expected file size"):
+        client.download(JOB, "result.out", tmp_path / "result.out")
+    assert not (tmp_path / "result.out").exists()
+
+
+def test_without_a_content_length_the_listed_size_still_bounds_the_body(tmp_path):
     client, _, _ = client_for(b"longer than listed", listed_size=4)
     with pytest.raises(ValueError, match="exceeded expected file size"):
         client.download(JOB, "result.out", tmp_path / "result.out")
     assert not (tmp_path / "result.out").exists()
+
+
+def test_a_resume_answered_with_another_start_is_refused(tmp_path):
+    content = b"0123456789" * 10
+    (tmp_path / "result.out.partial").write_bytes(content[:40])
+    client, _, _ = client_for(content, content_range="bytes 0-99/100")
+    with pytest.raises(ValueError, match="did not honor resume range"):
+        client.download(JOB, "result.out", tmp_path / "result.out")
