@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 from .. import PLUGIN_VERSION
 from ..auth import device_origin
 from ..client import ClientError, JobServerClient
-from .units import MB_PER_GB, GBSpinBox, FocusSpinBox, byte_size, gb
+from .units import GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
@@ -2988,12 +2988,15 @@ class Dashboard(QDialog):
                 + "0 and 0 suit a job that only waits for something else."
             )
         )
+        # A forced job may hold more than the budget; showing it clamped would shrink it on OK.
+        cpus = int(current.get("cpus_per_task", 1))
+        memory_mb = int(current.get("memory_mb", 512))
         cores = FocusSpinBox()
-        cores.setRange(0, max(self.settings.cpus, 1))
-        cores.setValue(min(int(current.get("cpus_per_task", 1)), cores.maximum()))
-        memory = GBSpinBox(max(self.settings.memory_mb, 1))
+        cores.setRange(0, max(self.settings.cpus, 1, cpus))
+        cores.setValue(cpus)
+        memory = GBSpinBox(max(self.settings.memory_mb, 1, memory_mb))
         memory.setMinimum(0)
-        memory.set_mb(current.get("memory_mb", 512))
+        memory.set_mb(memory_mb)
         form.addRow("CPU cores", cores)
         form.addRow("Memory", memory)
         gpus = None
@@ -3012,7 +3015,7 @@ class Dashboard(QDialog):
         form.addRow(buttons)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        body = {"cpus_per_task": cores.value(), "memory_mb": round(memory.value() * MB_PER_GB)}
+        body = {"cpus_per_task": cores.value(), "memory_mb": memory.mb()}
         if gpus is not None and not running:
             body["gpus"] = gpus.value()
         self.task(
