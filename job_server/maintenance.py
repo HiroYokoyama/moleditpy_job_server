@@ -45,6 +45,11 @@ FOLDER_TIME_FORMAT = "%Y%m%d-%H%M"
 #: Bytes copied between checks for a stop request when a move crosses volumes.
 COPY_CHUNK = 16 * 1024 * 1024
 _UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
+#: Longest folder name component kept, in characters and in UTF-8 bytes. Filesystems
+#: limit a name to 255 bytes, and a moved folder adds the time prefix (14), a "_N"
+#: number, and during a cross-volume copy ".", ".partial-" and the job ID (60 in all).
+MAX_NAME_CHARS = 100
+MAX_NAME_BYTES = 180
 # Windows: rename across volumes. POSIX reports EXDEV.
 _CROSS_DEVICE_WINERROR = 17
 
@@ -52,12 +57,21 @@ _CROSS_DEVICE_WINERROR = 17
 def safe_component(text, fallback):
     """One folder name that is valid on Windows and POSIX and cannot climb or hide."""
     name = _UNSAFE.sub("_", str(text)).strip().strip(".").rstrip(" ")
-    name = name[:100].rstrip(" .")
+    name = _truncate_bytes(name[:MAX_NAME_CHARS], MAX_NAME_BYTES).rstrip(" .")
     if not name:
         return fallback
     if DEVICES.match(name):
         name = "_" + name
     return name
+
+
+def _truncate_bytes(text, limit):
+    size = 0
+    for index, character in enumerate(text):
+        size += len(character.encode("utf-8", "surrogatepass"))
+        if size > limit:
+            return text[:index]
+    return text
 
 
 def unique_folder(parent, name):
