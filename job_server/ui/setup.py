@@ -154,7 +154,6 @@ class SetupDialog(QDialog):
     def _finished(self, _):
         self.password.clear()
         self.confirm.clear()
-        self.dashboard.timer.start()
 
     def reject(self):
         if not self.processing:

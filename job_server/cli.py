@@ -10,7 +10,9 @@ from the command line.
 """
 
 import argparse
+import codecs
 import getpass
+import itertools
 import json
 import contextlib
 import os
@@ -47,7 +49,12 @@ class _SafeStream:
         self._stream = stream
 
     def write(self, text):
-        return self._stream.write(safe_text(text))
+        text = safe_text(text)
+        # Piped on Windows, output is in the ANSI code page, which lacks most characters.
+        encoding = getattr(self._stream, "encoding", None)
+        if encoding:
+            text = text.encode(encoding, "replace").decode(encoding)
+        return self._stream.write(text)
 
     def __getattr__(self, name):
         return getattr(self._stream, name)
@@ -460,17 +467,49 @@ def cmd_logs(args, settings):
             print(line.decode("utf-8", errors="replace"))
         if not args.follow:
             return 0
-        stream.seek(size)
-        try:
-            while True:
+        identity = _file_identity(os.fstat(stream.fileno()))
+    return _follow_log(path, size, identity)
+
+
+def _file_identity(status):
+    return status.st_dev, status.st_ino
+
+
+def _follow_log(path, position, identity, pause=0.5):
+    """Print what is added to *path*, opening it only to read.
+
+    Held open, the log could not be rotated on Windows, and on Linux the old
+    file would be followed for good after a rotation. A new file, or one
+    shorter than what was read, is read from its start.
+    """
+    from .errors import ServerError
+    from .files import open_regular
+
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    try:
+        while True:
+            try:
+                stream = open_regular(path)
+            except ServerError as exc:
+                if exc.code != "file_missing":
+                    raise CliError(f"Cannot open {path} safely; linked logs are refused") from None
+                time.sleep(pause)  # between a rotation's rename and the new file
+                continue
+            with stream:
+                status = os.fstat(stream.fileno())
+                if _file_identity(status) != identity or status.st_size < position:
+                    identity, position = _file_identity(status), 0
+                    decoder.reset()
+                stream.seek(position)
                 chunk = stream.read()
-                if chunk:
-                    sys.stdout.write(chunk.decode("utf-8", errors="replace"))
-                    sys.stdout.flush()
-                else:
-                    time.sleep(0.5)
-        except KeyboardInterrupt:
-            return 0
+            position += len(chunk)
+            if chunk:
+                sys.stdout.write(decoder.decode(chunk))
+                sys.stdout.flush()
+            else:
+                time.sleep(pause)
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_drain(args, settings):
@@ -629,8 +668,27 @@ def cmd_queue(args, settings):
     return 0
 
 
-def _job_list(client, everyone, limit=1000):
-    return _request(client, "GET", ("/admin/jobs" if everyone else "/jobs") + f"?limit={limit}")
+def _jobs(client, everyone, page=1000):
+    """Every job, newest first, read a page at a time: the server sends at most 1000."""
+    route = "/admin/jobs" if everyone else "/jobs"
+    offset, seen = 0, set()
+    while True:
+        rows = _request(client, "GET", f"{route}?limit={page}&offset={offset}")
+        # A job submitted meanwhile moves the rest down a place; skip the repeat.
+        fresh = [job for job in rows if job["id"] not in seen]
+        seen.update(job["id"] for job in fresh)
+        yield from fresh
+        if len(rows) < page or not fresh:
+            return
+        offset += len(rows)
+
+
+def _job_list(client, everyone, limit, wanted=None):
+    """The newest *limit* jobs, only those in a *wanted* state if given."""
+    jobs = _jobs(client, everyone, page=1000 if wanted else max(1, min(limit, 1000)))
+    if wanted:
+        jobs = (j for j in jobs if j["state"] in wanted or j.get("display_state") in wanted)
+    return list(itertools.islice(jobs, max(0, limit)))
 
 
 def _resolve_job(client, text):
@@ -643,10 +701,9 @@ def _resolve_job(client, text):
     if len(text) < 4:
         raise CliError("Give at least the first 4 characters of the job ID")
     try:
-        jobs = _job_list(client, True)
-    except CliError:
-        jobs = _job_list(client, False)  # not an administrator: own jobs only
-    matches = [job["id"] for job in jobs if job["id"].startswith(text)]
+        matches = [job["id"] for job in _jobs(client, True) if job["id"].startswith(text)]
+    except CliError:  # not an administrator: own jobs only
+        matches = [job["id"] for job in _jobs(client, False) if job["id"].startswith(text)]
     if len(matches) != 1:
         raise CliError(
             f"No job ID starts with {text!r}"
@@ -700,10 +757,8 @@ def cmd_jobs(args, settings):
     client = _signed_client(args, settings)
     action = getattr(args, "jobs_action", None) or "list"
     if action == "list":
-        jobs = _job_list(client, args.all, args.limit)
-        if args.state:
-            wanted = {s.upper() for s in args.state}
-            jobs = [j for j in jobs if j["state"] in wanted or j.get("display_state") in wanted]
+        wanted = {s.upper() for s in args.state or ()}
+        jobs = _job_list(client, args.all, args.limit, wanted)
         if args.json:
             _json(jobs)
             return 0
@@ -975,6 +1030,11 @@ def add_commands(sub):
     yes.add_argument("-y", "--yes", action="store_true", help="answer yes to confirmations")
     as_json = argparse.ArgumentParser(add_help=False)
     as_json.add_argument("--json", action="store_true", help="print JSON")
+    # A subcommand's own default would replace the value given before it ("queue --json show").
+    sub_json = argparse.ArgumentParser(add_help=False)
+    sub_json.add_argument(
+        "--json", action="store_true", default=argparse.SUPPRESS, help="print JSON"
+    )
 
     _parser(sub, "start", cmd_start, "start the server in the background")
     for name, handler, text in (
@@ -1021,24 +1081,29 @@ def add_commands(sub):
         ("pause", "keep waiting jobs from starting"),
         ("resume", "let waiting jobs start again"),
     ):
-        _parser(actions, name, cmd_queue, text, [as_json])
+        _parser(actions, name, cmd_queue, text, [sub_json])
 
     jobs = _parser(sub, "jobs", cmd_jobs, "list and manage jobs")
     actions = jobs.add_subparsers(dest="jobs_action")
     listing = _parser(
-        actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)", [as_json]
+        actions, "list", cmd_jobs, "list jobs (your own; --all for everyone's)", [sub_json]
     )
     for target in (jobs, listing):
-        target.add_argument("--all", action="store_true", help="every user's jobs (administrator)")
-        target.add_argument("--state", action="append", help="only this state (repeatable)")
+        unset = {"default": argparse.SUPPRESS} if target is listing else {}
         target.add_argument(
-            "--limit", type=int, default=100, help="at most this many (default 100)"
+            "--all", action="store_true", help="every user's jobs (administrator)", **unset
+        )
+        target.add_argument(
+            "--state", action="append", help="only this state (repeatable)", **unset
+        )
+        target.add_argument(
+            "--limit", type=int, help="at most this many (default 100)", **{"default": 100, **unset}
         )
         if target is jobs:
             target.add_argument("--json", action="store_true", help="print JSON")
     one = argparse.ArgumentParser(add_help=False)
     one.add_argument("job", help="job ID, or its first characters")
-    _parser(actions, "show", cmd_jobs, "show one job", [one, as_json])
+    _parser(actions, "show", cmd_jobs, "show one job", [one, sub_json])
     log = _parser(actions, "log", cmd_jobs, "print a job's log", [one])
     log.add_argument("-f", "--follow", action="store_true", help="keep printing until it ends")
     log.add_argument("--tail", type=int, metavar="BYTES", help="start this many bytes from the end")
@@ -1078,7 +1143,7 @@ def add_commands(sub):
         sub, "users", cmd_users, "list and manage user accounts (administrator)", [as_json]
     )
     actions = users.add_subparsers(dest="users_action")
-    _parser(actions, "list", cmd_users, "list users", [as_json])
+    _parser(actions, "list", cmd_users, "list users", [sub_json])
     name = argparse.ArgumentParser(add_help=False)
     name.add_argument("username")
     add = _parser(actions, "add", cmd_users, "add a user; the password is asked for", [name])
@@ -1095,7 +1160,7 @@ def add_commands(sub):
 
     devices = _parser(sub, "devices", cmd_devices, "list or revoke registered devices", [as_json])
     actions = devices.add_subparsers(dest="devices_action")
-    _parser(actions, "list", cmd_devices, "list devices", [as_json])
+    _parser(actions, "list", cmd_devices, "list devices", [sub_json])
     revoke = _parser(actions, "revoke", cmd_devices, "revoke a device", [yes])
     revoke.add_argument("device", help="device ID, or its first characters")
 

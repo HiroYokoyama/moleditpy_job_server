@@ -63,7 +63,11 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/wheel-check"
           "$RUNNER_TEMP/wheel-check/bin/python" -m pip install "dist/moleditpy_job_server-${VERSION}-py3-none-any.whl" moleditpy-job-manager
-          cp scripts/smoke_test_installed.py scripts/smoke_test_manager.py "$RUNNER_TEMP/"
+          # The release's own smoke tests, not main's: main may already test later features.
+          mkdir "$RUNNER_TEMP/release-source"
+          tar -xzf "dist/moleditpy_job_server-${VERSION}.tar.gz" -C "$RUNNER_TEMP/release-source"
+          cp "$RUNNER_TEMP"/release-source/*/scripts/smoke_test_installed.py \
+            "$RUNNER_TEMP"/release-source/*/scripts/smoke_test_manager.py "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           MANAGER_VERSION=$("$RUNNER_TEMP/wheel-check/bin/python" -c 'from importlib.metadata import version; print(version("moleditpy-job-manager"))')
           "$RUNNER_TEMP/wheel-check/bin/python" smoke_test_installed.py --version "$VERSION" --manager-version "$MANAGER_VERSION"

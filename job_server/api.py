@@ -47,6 +47,16 @@ from .settings import Settings, pc_description
 TAILSCALE_LOGIN = re.compile(r"[!-~]+")
 
 
+def _whole_characters(data):
+    """Return ``data`` without a UTF-8 character cut off at its end."""
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 != 0x80:
+            needed = 4 if byte >= 0xF0 else 3 if byte >= 0xE0 else 2 if byte >= 0xC0 else 1
+            return data[:-back] if needed > back else data
+    return data
+
+
 def create_app(settings=None, dispatch=True):
     settings = (settings or Settings()).validate()
     # This PC's name and fixed status line, reported with its status.
@@ -524,6 +534,11 @@ def create_app(settings=None, dispatch=True):
             size = os.fstat(stream.fileno()).st_size
             stream.seek(offset)
             data = stream.read(limit)
+        # Readers join pieces as text, so a character split between two pieces is left
+        # for the next one instead of decoding as two replacement characters.
+        whole = _whole_characters(data)
+        if whole or offset + len(data) >= size:
+            data = whole
         return {
             "offset": offset,
             "next_offset": offset + len(data),

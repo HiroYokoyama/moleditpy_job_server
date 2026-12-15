@@ -156,11 +156,13 @@ class JobDetailDialog(QDialog):
         self._tasks.add(task)
 
         def current():
-            return (
-                generation == self.generation
-                and client is self.dashboard.client
-                and self.isVisible()
-            )
+            if generation != self.generation or not self.isVisible():
+                return False
+            if client is not self.dashboard.client:
+                # An answer over a replaced connection is dropped, but the next refresh may ask.
+                self.refresh_button.setEnabled(True)
+                return False
+            return True
 
         def finished(data):
             self._tasks.discard(task)

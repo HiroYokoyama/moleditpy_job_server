@@ -258,9 +258,11 @@ function clearSession() {
   $('#job-controls').hidden=true;setSignedIn(false);return state.generation;
 }
 
+// The server asks administrator calls for a sign-in in the last 300 s; 240 leaves a margin.
+function adminFresh() { return Date.now()/1000-state.authenticated<=240; }
 async function api(method,path,body,options={}) {
   const generation=state.generation;
-  if (!options.public && (!state.token || state.expires<Date.now()/1000+10 || (path.startsWith('/admin/') && Date.now()/1000-state.authenticated>240))) throw Object.assign(new Error('Sign in again to continue.'),{status:401});
+  if (!options.public && (!state.token || state.expires<Date.now()/1000+10 || (path.startsWith('/admin/') && !adminFresh()))) throw Object.assign(new Error('Sign in again to continue.'),{status:401});
   requireSession(generation);
   const headers={...options.headers};
   if (!options.public) headers.Authorization='Bearer '+state.token;
@@ -406,7 +408,10 @@ async function refresh() {
     connection('Server online · '+health.server_version,true);
     showPc(health);
     if(!state.me)return;
-    if(state.me.role==='admin'&&!$('#accounts').hidden)await accounts();
+    // Past the administrator sign-in window the refresh reads only what any user may,
+    // so a page left open stays signed in instead of failing every 5 seconds.
+    const admin=state.me.role==='admin'&&adminFresh();
+    if(admin&&!$('#accounts').hidden)await accounts();
     const resource=await api('GET','/system/resources');
     $('#running').textContent=resource.running;$('#pending').textContent=resource.pending;
     $('#cpu').textContent=resource.reserved_cpus+' / '+resource.cpus;
@@ -425,9 +430,9 @@ async function refresh() {
     renderQueue(await api('GET','/queue'));
     state.paused=resource.paused;$('#queue-label').textContent=resource.paused?'Queue paused':'Shared queue';$('#pause').textContent=resource.paused?'Resume queue':'Pause queue';
     const page=state.page;
-    const jobs=await api('GET',(state.me.role==='admin'?'/admin/jobs':'/jobs')+'?limit=50&offset='+page*50);
+    const jobs=await api('GET',(admin?'/admin/jobs':'/jobs')+'?limit=50&offset='+page*50);
     if(page!==state.page){state.refreshPending=true;return;}
-    const admin=state.me.role==='admin';
+    $('#jobs-caption').textContent=admin?'All jobs on this server.':state.me.role==='admin'?'Your jobs on this server. Sign in again to see everyone\'s.':'Your jobs on this server.';
     if(admin&&(!state.names||jobs.some(job=>!state.names[job.owner_id]))){
       state.names=Object.fromEntries((await api('GET','/admin/users')).map(user=>[user.id,user.username]));
     }
@@ -624,7 +629,7 @@ async function holdJob(){
 // Read when a job opens, not on every refresh: administrator reads need a recent sign-in, and the
 // refresh must keep working after that lapses.
 async function ownerChoices(job,reload){
-  if((reload||!state.ownerUsers)&&Date.now()/1000-state.authenticated<=240){
+  if((reload||!state.ownerUsers)&&adminFresh()){
     state.ownerUsers=await api('GET','/admin/users');
     state.names=Object.fromEntries(state.ownerUsers.map(user=>[user.id,user.username]));
   }

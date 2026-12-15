@@ -205,3 +205,25 @@ def test_the_log_stays_where_the_reader_scrolled(details):
     bar.setValue(bar.maximum())
     dialog._show_log("\n".join(f"line {n}" for n in range(502)))
     assert bar.value() == bar.maximum()
+
+
+@pytest.mark.parametrize("outcome", ["finished", "failed"])
+def test_refresh_stays_available_when_the_connection_is_replaced(details, monkeypatch, outcome):
+    from job_server.client import JobServerClient
+
+    dashboard, dialog, queued, app = details
+    request = responses([])
+    if outcome == "failed":
+
+        def request(*args):
+            raise TimeoutError("timed out")
+
+    monkeypatch.setattr(dashboard.client, "request", request)
+    dialog.show_job("job-a", "alice")
+    assert not dialog.refresh_button.isEnabled()
+    old = dashboard.client
+    dashboard.client = JobServerClient(old.url, old.key_path, timeout=old.timeout)
+    queued.pop(0).run()
+    app.processEvents()
+    assert dialog.values["id"].text() == "—", "The answer over the old connection is dropped"
+    assert dialog.refresh_button.isEnabled()

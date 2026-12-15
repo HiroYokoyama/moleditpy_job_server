@@ -360,6 +360,17 @@ def build(destination):
     return "".join(diffs)
 
 
+def archive(target, output):
+    """Zip the built companion with its licences, bundled ones such as job_server_client's included."""
+    with ZipFile(output, "w", ZIP_DEFLATED) as zipped:
+        for path in sorted(target.rglob("*")):
+            if path.is_file():
+                zipped.write(path, "job_manager/" + path.relative_to(target).as_posix())
+        for name in ("LICENSE", "COPYING", "LICENSING.md"):
+            zipped.write(ROOT / name, "job_manager/" + name)
+        zipped.write(ROOT / "upstream" / "job_manager" / "LICENSE", "job_manager/UPSTREAM_LICENSE")
+
+
 def main():
     output = ROOT / "dist" / "job_manager_job_server.zip"
     output.parent.mkdir(exist_ok=True)
@@ -368,14 +379,7 @@ def main():
         target = Path(temporary) / "job_manager"
         patch = build(target)
         (ROOT / "integration" / "job_manager.patch").write_text(patch, "utf-8")
-        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-            for path in sorted(target.rglob("*.py")):
-                archive.write(path, "job_manager/" + path.relative_to(target).as_posix())
-            for name in ("LICENSE", "COPYING", "LICENSING.md"):
-                archive.write(ROOT / name, "job_manager/" + name)
-            archive.write(
-                ROOT / "upstream" / "job_manager" / "LICENSE", "job_manager/UPSTREAM_LICENSE"
-            )
+        archive(target, output)
     print(output)
 
 

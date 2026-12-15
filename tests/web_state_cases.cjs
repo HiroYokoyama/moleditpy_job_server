@@ -601,7 +601,27 @@ async function overviewMeters() {
   assert.ok(Math.abs(skewed[1].x-100)<0.5);
   assert.match(app.call('dialArc')(0.5),/^M9\.98 34\.02A17 17 0 0 1 22\.00 5\.00$/);
 }
-const cases={priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue};
+async function staleAdminRefresh() {
+  const read=[];
+  const app=await application(async url=>{
+    read.push(url);
+    if(url.startsWith('/api/v1/admin/'))throw new Error('Unexpected administrator read '+url);
+    if(url==='/api/v1/queue')return response({running:[],waiting:[],paused:false});
+    if(url==='/api/v1/system/resources')return response({paused:false});
+    if(url.startsWith('/api/v1/system/resources/history'))return response({samples:[]});
+    if(url.startsWith('/api/v1/jobs?'))return response([job('own')]);
+    throw new Error('Unexpected URL '+url);
+  });
+  signedIn(app);app.state.me.role='admin';app.get('#accounts').hidden=false;
+  app.state.authenticated=Date.now()/1000-241;
+  await app.call('safe')(app.call('refresh'));
+  assert.notEqual(app.state.me,null,'A lapsed administrator sign-in does not sign the page out');
+  assert.equal(app.state.token,'existing-token');
+  assert.ok(read.some(url=>url.startsWith('/api/v1/jobs?')),'The refresh lists the administrator\'s own jobs');
+  assert.equal(app.get('#jobs-body').children.length,1);
+  assert.match(app.get('#jobs-caption').textContent,/Sign in again/);
+}
+const cases={priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){

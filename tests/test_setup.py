@@ -27,7 +27,6 @@ def test_first_open_offers_setup_without_creating_admin_or_starting_server(dashb
     monkeypatch.setattr(dashboard, "_start_daemon", lambda: pytest.fail("No automatic listener"))
     dashboard._first_setup()
     assert dashboard.setup_dialog.isVisible()
-    assert not dashboard.timer.isActive()
     assert not (dashboard.settings.root / "server.db").exists()
     dashboard.setup_dialog.reject()
     assert not dashboard.setup_dialog.isVisible()
@@ -135,3 +134,25 @@ def test_account_bootstrap_signs_in_in_same_operation(dashboard, monkeypatch):
     dashboard.bootstrap()
     assert dashboard.has_administrator()
     assert called == [("admin", "xxxx")]
+
+
+def test_a_lost_result_still_reaches_the_setup_guide(dashboard, monkeypatch):
+    import time
+
+    from job_server.ui import dashboard as module
+
+    dashboard.timer.start()
+    dashboard.open_setup()
+    assert dashboard.timer.isActive(), "the refresh tick keeps collecting lost results"
+    requests = []
+    monkeypatch.setattr(dashboard.client, "request", lambda *args, **kwargs: requests.append(args))
+    monkeypatch.setattr(module.QThreadPool, "start", lambda pool, task: task.run())
+    delivered = []
+    dashboard.task(lambda: "done", delivered.append, interactive=False)
+    task = dashboard._current_task
+    # As on the Windows PC where a result's signal never arrived.
+    task.outcome, task.ended = ("finished", "done"), time.monotonic() - 60
+    dashboard.refresh()
+    assert delivered == ["done"] and not dashboard.busy
+    assert requests == [], "the dashboard itself is not refreshed behind the guide"
+    dashboard.setup_dialog.reject()

@@ -47,7 +47,7 @@ class FocusSpinBox(FocusedWheel, QSpinBox):
 
 
 class GBSpinBox(FocusedWheel, QDoubleSpinBox):
-    """Edits an MB setting in GiB, rounding back to whole MB."""
+    """Edits an MB setting in GiB, rounding back to whole MB once the value is edited."""
 
     def __init__(self, maximum_mb, parent=None):
         super().__init__(parent)
@@ -55,9 +55,16 @@ class GBSpinBox(FocusedWheel, QDoubleSpinBox):
         self.setSingleStep(0.5)
         self.setSuffix(" GiB")
         self.setRange(0.1, maximum_mb / MB_PER_GB)
+        self._exact = self._shown = None
 
     def mb(self):
-        return max(1, round(self.value() * MB_PER_GB))
+        # One decimal of GiB is 102.4 MB, so an untouched field keeps the exact amount.
+        if self._exact is not None and self.value() == self._shown:
+            return self._exact
+        return round(self.value() * MB_PER_GB)
 
     def set_mb(self, value):
         self.setValue(value / MB_PER_GB)
+        # Unless the range clamped it, the shown value is only the rounding of this one.
+        fits = abs(self.value() - value / MB_PER_GB) <= 0.5 / 10 ** self.decimals() + 1e-9
+        self._exact, self._shown = (value, self.value()) if fits else (None, None)

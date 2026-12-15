@@ -110,5 +110,16 @@ def test_workflows_validate_before_publication_and_do_not_execute_event_inputs()
     assert set(pypi["needs"]) == {"validate", "release"}
     assert pypi["permissions"] == {"actions": "write"}
     assert "gh workflow run publish-pypi.yml" in pypi["steps"][0]["run"]
+    # That dispatch runs main's workflow, so the smoke tests come from the release itself.
+    publish = yaml.load(
+        (ROOT / ".github/workflows/publish-pypi.yml").read_text("utf-8"), Loader=yaml.BaseLoader
+    )
+    check = next(
+        step["run"]
+        for step in publish["jobs"]["publish"]["steps"]
+        if "smoke_test_installed.py" in step.get("run", "")
+    )
+    assert 'tar -xzf "dist/moleditpy_job_server-${VERSION}.tar.gz"' in check
+    assert "cp scripts/" not in check
     # Syntax-check the validation script independently of imports.
     ast.parse((ROOT / "scripts/verify_release.py").read_text("utf-8"))

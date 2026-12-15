@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 from .. import PLUGIN_VERSION
 from ..auth import device_origin
 from ..client import ClientError, JobServerClient
-from .units import MB_PER_GB, GBSpinBox, FocusSpinBox, byte_size, gb
+from .units import GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
@@ -347,6 +347,7 @@ class Dashboard(QDialog):
         self.busy = False
         self._pending_tasks = deque()
         self._pending_lifecycle = set()
+        self._lifecycle_running = False
         # A save changed the file under a running daemon and no start followed.
         self._unapplied = False
         self.setup_dialog = None
@@ -1317,7 +1318,7 @@ class Dashboard(QDialog):
         STUCK_SECONDS the call is written to gui.log with its stack and
         abandoned: its result is ignored, and later work gets a new thread
         and a new connection. Server start, stop and restart wait longer on
-        purpose and are never abandoned (refresh does not run during them).
+        purpose and are never abandoned once they have begun.
         """
         if not self.busy and self._pending_tasks:
             LOG.warning("Queued operations were left waiting with no task running; starting them")
@@ -1363,7 +1364,14 @@ class Dashboard(QDialog):
 
     def refresh(self):
         self._watch_current_task()
+        # The setup guide's own calls run meanwhile; only their lost results are collected.
+        if self.setup_dialog is not None and self.setup_dialog.isVisible():
+            return
         if self._pending_lifecycle:
+            # Only a start, stop or restart that has begun is waited out; one queued
+            # behind a call that never returns would otherwise never begin.
+            if not self._lifecycle_running:
+                self._recover_stuck_task()
             return
         self._recover_stuck_task()
 
@@ -1987,13 +1995,13 @@ class Dashboard(QDialog):
         )
 
     def _confirm_ca_replacement(self, candidate):
-        """A `.local` name needs a new CA, which every connecting PC must trust again."""
+        """Ask before a `.local` name replaces the CA; None if declined, else whether to retire it."""
         if not candidate.lan_hostname:
-            return True
-        from ..tls import needs_new_ca, retire_ca
+            return False
+        from ..tls import needs_new_ca
 
         if not needs_new_ca(candidate):
-            return True
+            return False
         answer = QMessageBox.question(
             self,
             "Replace the local CA?",
@@ -2003,8 +2011,7 @@ class Dashboard(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             self.message.setText(f"Not saved. {candidate.lan_hostname} needs a new local CA.")
-            return False
-        retire_ca(candidate)
+            return None
         return True
 
     def save_settings(self):
@@ -2047,9 +2054,15 @@ class Dashboard(QDialog):
                 },
             )
             candidate.validate()
-            if not self._confirm_ca_replacement(candidate):
+            retire = self._confirm_ca_replacement(candidate)
+            if retire is None:
                 return False
             candidate.save(self.config)
+            # Only once the new name is saved: a failed save must leave the CA in use.
+            if retire:
+                from ..tls import retire_ca
+
+                retire_ca(candidate)
             if candidate != self.settings:
                 self._unapplied = True
             self.settings = candidate
@@ -2243,15 +2256,18 @@ class Dashboard(QDialog):
         action.setEnabled(False)
 
         def starting():
+            self._lifecycle_running = True
             self.set_status("warning", title, "Waiting for the server to confirm completion.")
 
         def finished(value):
+            self._lifecycle_running = False
             self._pending_lifecycle.discard(name)
             self.save_settings_button.setEnabled(not self._pending_lifecycle)
             action.setEnabled(True)
             done(value)
 
         def failed(message):
+            self._lifecycle_running = False
             self._pending_lifecycle.discard(name)
             self.save_settings_button.setEnabled(not self._pending_lifecycle)
             action.setEnabled(True)
@@ -2512,7 +2528,6 @@ class Dashboard(QDialog):
 
         if self.setup_dialog is None or not self.setup_dialog.isVisible():
             self.setup_dialog = SetupDialog(self)
-        self.timer.stop()
         self.setup_dialog.show()
         self.setup_dialog.raise_()
         self.setup_dialog.activateWindow()
@@ -2980,12 +2995,15 @@ class Dashboard(QDialog):
                 + "0 and 0 suit a job that only waits for something else."
             )
         )
+        # A forced job may hold more than the budget; showing it clamped would shrink it on OK.
+        cpus = int(current.get("cpus_per_task", 1))
+        memory_mb = int(current.get("memory_mb", 512))
         cores = FocusSpinBox()
-        cores.setRange(0, max(self.settings.cpus, 1))
-        cores.setValue(min(int(current.get("cpus_per_task", 1)), cores.maximum()))
-        memory = GBSpinBox(max(self.settings.memory_mb, 1))
+        cores.setRange(0, max(self.settings.cpus, 1, cpus))
+        cores.setValue(cpus)
+        memory = GBSpinBox(max(self.settings.memory_mb, 1, memory_mb))
         memory.setMinimum(0)
-        memory.set_mb(current.get("memory_mb", 512))
+        memory.set_mb(memory_mb)
         form.addRow("CPU cores", cores)
         form.addRow("Memory", memory)
         gpus = None
@@ -3004,7 +3022,7 @@ class Dashboard(QDialog):
         form.addRow(buttons)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        body = {"cpus_per_task": cores.value(), "memory_mb": round(memory.value() * MB_PER_GB)}
+        body = {"cpus_per_task": cores.value(), "memory_mb": memory.mb()}
         if gpus is not None and not running:
             body["gpus"] = gpus.value()
         self.task(

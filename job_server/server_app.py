@@ -30,7 +30,51 @@ class CoordinatedServer(uvicorn.Server):
         yield
 
 
-async def run_listeners(app, servers, groups):
+@contextmanager
+def stopping_on_signals(stop):
+    """Call ``stop`` on SIGINT or SIGTERM, so ``serve`` still closes down in its own ``finally``.
+
+    Uvicorn's own handling re-raises the signal after shutting down, which ends
+    the process before the database is closed and the stop is logged.
+    """
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGINT, signal.SIGTERM):
+            previous[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+#: How often a running daemon checks that its LAN certificate is not about to expire.
+RENEW_SECONDS = 12 * 3600
+
+
+async def renew_certificate(settings, context):
+    """Renew the LAN certificate while the daemon runs, so it never serves an expired one.
+
+    The certificate lasts a year and is replaced in its last 30 days; a daemon
+    left running that long would otherwise keep the one it started with.
+    """
+    from .tls import ensure_certificates
+
+    while True:
+        await asyncio.sleep(RENEW_SECONDS)
+        try:
+            material = await asyncio.to_thread(ensure_certificates, settings)
+            context.load_cert_chain(material["certfile"], material["keyfile"], material["password"])
+        except (OSError, ValueError, RuntimeError) as exc:
+            logging.warning(
+                "Renewing the local HTTPS certificate in %s failed; trying again in %d s: %s",
+                settings.root / "tls",
+                RENEW_SECONDS,
+                exc,
+            )
+
+
+async def run_listeners(app, servers, groups, background=()):
     async def run(server, streams):
         try:
             await server.serve(sockets=streams)
@@ -41,12 +85,16 @@ async def run_listeners(app, servers, groups):
         tasks = [
             asyncio.create_task(run(server, streams)) for server, streams in zip(servers, groups)
         ]
+        helpers = [asyncio.create_task(work) for work in background]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            for helper in helpers:
+                helper.cancel()
             for server in servers:
                 server.should_exit = True
             results = await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*helpers, return_exceptions=True)
         for result in results:
             if isinstance(result, BaseException):
                 raise result
@@ -84,16 +132,15 @@ def run_https(app, config, settings, http_streams):
             server.should_exit = True
 
     app.state.shutdown = stop
-    previous = {}
-    if threading.current_thread() is threading.main_thread():
-        for number in (signal.SIGINT, signal.SIGTERM):
-            previous[number] = signal.signal(number, stop)
-    try:
-        with tls_listener_sockets(settings) as secure_streams:
-            asyncio.run(run_listeners(app, servers, [http_streams, secure_streams]))
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+    with stopping_on_signals(stop), tls_listener_sockets(settings) as secure_streams:
+        asyncio.run(
+            run_listeners(
+                app,
+                servers,
+                [http_streams, secure_streams],
+                [renew_certificate(settings, secure.ssl)],
+            )
+        )
 
 
 def serve(settings):
@@ -116,6 +163,7 @@ def serve(settings):
     (settings.root / "logs").mkdir(exist_ok=True, mode=0o700)
     logging.basicConfig(
         filename=settings.root / "logs" / "daemon.log",
+        encoding="utf-8",
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt=TIME_FORMAT,
@@ -144,9 +192,14 @@ def serve(settings):
             if settings.lan_tls:
                 run_https(app, config, settings, streams)
             else:
-                server = uvicorn.Server(config)
-                app.state.shutdown = lambda: setattr(server, "should_exit", True)
-                server.run(sockets=streams)
+                server = CoordinatedServer(config)
+
+                def stop(*args):
+                    server.should_exit = True
+
+                app.state.shutdown = stop
+                with stopping_on_signals(stop):
+                    server.run(sockets=streams)
     finally:
         app.state.db.close()
         logging.info("Job Server %s stopped (pid %d)", PLUGIN_VERSION, os.getpid())

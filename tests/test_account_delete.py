@@ -107,7 +107,14 @@ def test_admin_cannot_delete_themselves(client, admin):
 
 
 def test_deleting_records_who_without_a_password(client, admin, alice):
-    client.delete(f"/api/v1/admin/users/{alice['user']['id']}", headers=admin["headers"])
+    user_id = alice["user"]["id"]
+    stored = client.app.state.db.one("SELECT password_hash FROM users WHERE id=?", (user_id,))
+    assert stored["password_hash"]
+    client.delete(f"/api/v1/admin/users/{user_id}", headers=admin["headers"])
     event = client.app.state.db.one("SELECT * FROM events WHERE event='user_deleted'")
     assert event["actor"] == admin["user"]["id"]
-    assert json.loads(event["details"])["username"] == "alice"
+    details = json.loads(event["details"])
+    assert details == {"user_id": user_id, "username": "alice", "jobs_kept": 0}
+    row = json.dumps(dict(event))
+    assert "example-password-123" not in row
+    assert stored["password_hash"] not in row
