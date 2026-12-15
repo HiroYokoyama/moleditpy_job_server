@@ -175,6 +175,7 @@ def test_a_windows_supervisor_still_running_is_not_released(client, running, mon
 def test_a_job_finishing_between_the_checks_is_recorded_normally(client, running, monkeypatch):
     use_executor(client, "linux")
     control = client.app.state.settings.root / "control" / running
+    control.mkdir(parents=True)
     real_exists = type(control).exists
     calls = []
 
@@ -182,13 +183,22 @@ def test_a_job_finishing_between_the_checks_is_recorded_normally(client, running
         # done.json appears after the first look, as a supervisor exiting just then.
         if path.name == "done.json":
             calls.append(path)
-            return len(calls) > 1
+            if len(calls) == 2:
+                (control / "done.json").write_text(
+                    json.dumps(
+                        {"state": "DONE", "exit_code": 0, "ended_at": time.time(), "reason": ""}
+                    )
+                )
         return real_exists(path)
 
     monkeypatch.setattr(type(control), "exists", exists)
-    client.app.state.scheduler.reconcile()
+    scheduler = client.app.state.scheduler
+    scheduler.reconcile()
+    assert len(calls) == 2  # Both looks were taken: the job was seen as not alive.
     job = state(client, running)
     assert job["state"] == "RUNNING" and not job["reason"].startswith("NEEDS_RECHECK")
+    scheduler.reconcile()
+    assert state(client, running) == {"state": "DONE", "reason": ""}
 
 
 @pytest.mark.parametrize(
