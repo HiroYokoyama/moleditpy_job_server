@@ -24,6 +24,14 @@ JOBS_END_WITH_SUPERVISOR = os.name == "nt"
 GROUP_PROBE_SECONDS = 30
 
 
+def _record(path, keys):
+    """A supervisor's JSON record, checked to hold the keys read from it."""
+    record = json.loads(path.read_text("utf-8"))
+    if not isinstance(record, dict) or not all(key in record for key in keys):
+        raise ValueError(f"{path.name} lacks {', '.join(keys)}")
+    return record
+
+
 class Scheduler:
     def __init__(self, db, jobs, settings):
         self.db, self.jobs, self.settings = db, jobs, settings
@@ -96,83 +104,91 @@ class Scheduler:
     def reconcile(self):
         self.children[:] = [child for child in self.children if child.poll() is None]
         for job in self.db.rows("SELECT * FROM jobs WHERE state='RUNNING'"):
-            control = self.settings.root / "control" / job["id"]
+            try:
+                self._reconcile(job)
+            except (OSError, ValueError) as error:
+                # One unreadable record must not stop every other job's dispatch.
+                reason = "NEEDS_RECHECK: supervisor record unreadable"
+                if job["reason"] != reason:
+                    logging.warning(
+                        "Reading job %s's supervisor record failed: %s", job["id"], error
+                    )
+                self._mark_recheck(job, reason)
+
+    def _reconcile(self, job):
+        control = self.settings.root / "control" / job["id"]
+        if (control / "done.json").exists():
+            result = _record(control / "done.json", ("state", "exit_code", "ended_at", "reason"))
+            if result["state"] not in TERMINAL:
+                return
+            if result["reason"] == "termination_needs_recheck":
+                # done.json carries the supervisor's identity even before worker.json is read.
+                supervised = {
+                    **job,
+                    **{key: result[key] for key in ("pid", "process_started") if result.get(key)},
+                }
+                if self.stopped_with_supervisor(supervised):
+                    self._release(job, "stopped_with_supervisor")
+                else:
+                    self._mark_recheck(job, "NEEDS_RECHECK: termination could not be verified")
+                return
+            # The result list is not hashed here: reading a large job's
+            # output would hold up every other job's start and every
+            # cancel until it finished. Any list recorded while the job
+            # ran is cleared, so maintenance records the final one in
+            # its own thread.
+            with self.db.transaction() as c:
+                c.execute(
+                    "UPDATE jobs SET state=?,exit_code=?,ended_at=?,reason=?,relocate=?,manifest=NULL "
+                    "WHERE id=? AND state='RUNNING'",
+                    (
+                        result["state"],
+                        result["exit_code"],
+                        result["ended_at"],
+                        result["reason"],
+                        self.settings.relocates,
+                        job["id"],
+                    ),
+                )
+                self.db.event(
+                    c,
+                    "job_finished",
+                    job_id=job["id"],
+                    state=result["state"],
+                    reason=result["reason"],
+                )
+            return
+        if not job["pid"] and (control / "worker.json").exists():
+            identity = _record(control / "worker.json", ("pid", "process_started"))
+            with self.db.transaction() as c:
+                c.execute(
+                    "UPDATE jobs SET pid=?,process_started=? WHERE id=?",
+                    (identity["pid"], identity["process_started"], job["id"]),
+                )
+            job.update(identity)
+        if job["pid"]:
+            try:
+                process = psutil.Process(job["pid"])
+                alive = (
+                    abs(process.create_time() - job["process_started"]) < 0.01
+                    and process.is_running()
+                    and process.status() != psutil.STATUS_ZOMBIE
+                )
+            except psutil.NoSuchProcess:
+                alive = False
+            except psutil.AccessDenied:
+                # Unknown is not evidence that a running job has disappeared.
+                return
+        else:
+            alive = time.time() - job["started_at"] < 10
+        if not alive:
             if (control / "done.json").exists():
-                result = json.loads((control / "done.json").read_text("utf-8"))
-                if result["state"] not in TERMINAL:
-                    continue
-                if result["reason"] == "termination_needs_recheck":
-                    # done.json carries the supervisor's identity even before worker.json is read.
-                    supervised = {
-                        **job,
-                        **{
-                            key: result[key]
-                            for key in ("pid", "process_started")
-                            if result.get(key)
-                        },
-                    }
-                    if self.stopped_with_supervisor(supervised):
-                        self._release(job, "stopped_with_supervisor")
-                    else:
-                        self._mark_recheck(job, "NEEDS_RECHECK: termination could not be verified")
-                    continue
-                # The result list is not hashed here: reading a large job's
-                # output would hold up every other job's start and every
-                # cancel until it finished. Any list recorded while the job
-                # ran is cleared, so maintenance records the final one in
-                # its own thread.
-                with self.db.transaction() as c:
-                    c.execute(
-                        "UPDATE jobs SET state=?,exit_code=?,ended_at=?,reason=?,relocate=?,manifest=NULL "
-                        "WHERE id=? AND state='RUNNING'",
-                        (
-                            result["state"],
-                            result["exit_code"],
-                            result["ended_at"],
-                            result["reason"],
-                            self.settings.relocates,
-                            job["id"],
-                        ),
-                    )
-                    self.db.event(
-                        c,
-                        "job_finished",
-                        job_id=job["id"],
-                        state=result["state"],
-                        reason=result["reason"],
-                    )
-                continue
-            if not job["pid"] and (control / "worker.json").exists():
-                identity = json.loads((control / "worker.json").read_text("utf-8"))
-                with self.db.transaction() as c:
-                    c.execute(
-                        "UPDATE jobs SET pid=?,process_started=? WHERE id=?",
-                        (identity["pid"], identity["process_started"], job["id"]),
-                    )
-                job.update(identity)
-            if job["pid"]:
-                try:
-                    process = psutil.Process(job["pid"])
-                    alive = (
-                        abs(process.create_time() - job["process_started"]) < 0.01
-                        and process.is_running()
-                        and process.status() != psutil.STATUS_ZOMBIE
-                    )
-                except psutil.NoSuchProcess:
-                    alive = False
-                except psutil.AccessDenied:
-                    # Unknown is not evidence that a running job has disappeared.
-                    continue
-            else:
-                alive = time.time() - job["started_at"] < 10
-            if not alive:
-                if (control / "done.json").exists():
-                    continue  # It finished between the two checks; the next pass records it.
-                if self.stopped_with_supervisor(job):
-                    self._release(job, "supervisor_lost")
-                    continue
-                # Keep uncertain allocations reserved. Never resubmit a claimed job.
-                self._mark_recheck(job, "NEEDS_RECHECK: supervisor identity missing")
+                return  # It finished between the two checks; the next pass records it.
+            if self.stopped_with_supervisor(job):
+                self._release(job, "supervisor_lost")
+                return
+            # Keep uncertain allocations reserved. Never resubmit a claimed job.
+            self._mark_recheck(job, "NEEDS_RECHECK: supervisor identity missing")
 
     def stopped_with_supervisor(self, job):
         """Whether the job's processes certainly ended once its supervisor did.

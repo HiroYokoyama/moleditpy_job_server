@@ -96,6 +96,15 @@ def test_windows_quotes_words_powershell_would_interpret(value):
     assert render_command("run {input}", {"input": value}, True) == "run '" + value + "'"
 
 
+@pytest.mark.parametrize("quote", ["\u2018", "\u2019", "\u201a", "\u201b"])
+def test_windows_doubles_typographic_single_quotes(quote):
+    # PowerShell ends a single-quoted string at these too, so a name such as
+    # a’;calc;’.inp ran calc as a separate command.
+    value = f"a{quote};calc;{quote}.inp"
+    expected = f"run 'a{quote}{quote};calc;{quote}{quote}.inp'"
+    assert render_command("run {input}", {"input": value}, True) == expected
+
+
 def test_windows_comma_after_placeholder_stays_outside_the_word():
     assert render_command("run {stem},x", {"stem": "a b"}, True) == "run 'a b',x"
 

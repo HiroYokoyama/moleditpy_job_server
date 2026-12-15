@@ -37,6 +37,10 @@ MAX_RECORD_BYTES = 4 * 1024 * 1024
 MAX_HISTORY = 1000
 #: Jobs written in one maintenance pass, so the pass stays short.
 BATCH = 100
+#: Seconds before a record that could not be written is tried again.
+RETRY_SECONDS = 60
+#: Failed writes after which a job waits for its next activity to be tried again.
+MAX_ATTEMPTS = 10
 #: States with no job folder of their own yet.
 _NO_FOLDER = frozenset({"UPLOADING"})
 
@@ -47,6 +51,7 @@ _NOTE_EVENT = "job_note_changed"
 _STALE = (
     "SELECT j.* FROM jobs j WHERE j.state NOT IN ('UPLOADING') AND j.record_seq < "
     "COALESCE((SELECT MAX(e.seq) FROM events e WHERE e.job_id=j.id), 1) "
+    "AND j.id NOT IN (SELECT value FROM json_each(?)) "
     "ORDER BY j.created_at,j.id LIMIT ?"
 )
 
@@ -230,18 +235,36 @@ def _written(db, job_id, seq):
         c.execute("UPDATE jobs SET record_seq=? WHERE id=? AND record_seq<?", (seq, job_id, seq))
 
 
-def write_stale(db, settings, limit=BATCH):
-    """Records for jobs with activity since their last record; how many written."""
+def write_stale(db, settings, limit=BATCH, failures=None):
+    """Records for jobs with activity since their last record; how many written.
+
+    ``failures`` maps a job ID to (failed writes, monotonic time of the next
+    try) and is kept by the caller between passes, so a folder that cannot be
+    written waits instead of taking a place in every batch ahead of newer jobs.
+    """
+    failures = {} if failures is None else failures
+    now = time.monotonic()
+    waiting = [job_id for job_id, (_, due) in failures.items() if due > now]
     written = 0
-    for job in db.rows(_STALE, (limit,)):
+    for job in db.rows(_STALE, (json.dumps(waiting), limit)):
         seq = _newest_seq(db, job["id"])
         try:
             path = write(db, settings, job)
         except OSError:
-            logging.warning("Could not write the job record for %s", job["id"], exc_info=True)
-            continue
-        # A job with no folder is marked too, or it is retried every pass;
-        # its next activity makes it stale again.
+            attempts = failures.get(job["id"], (0, 0))[0] + 1
+            logging.warning(
+                "Could not write the job record for %s (attempt %d)",
+                job["id"],
+                attempts,
+                exc_info=True,
+            )
+            if attempts < MAX_ATTEMPTS:
+                failures[job["id"]] = (attempts, now + RETRY_SECONDS)
+                continue
+            path = None
+        failures.pop(job["id"], None)
+        # A job with no folder, or whose record keeps failing, is marked too,
+        # or it is retried every pass; its next activity makes it stale again.
         _written(db, job["id"], seq)
         written += bool(path)
     return written
