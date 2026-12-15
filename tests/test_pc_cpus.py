@@ -42,7 +42,40 @@ def test_unknown_physical_count_falls_back_to_threads(monkeypatch, no_affinity):
     assert settings.pc_cpus() == (6, 6)
 
 
-def test_linux_affinity_limits_the_default(monkeypatch):
+def topology(monkeypatch, root, cores):
+    """A fake Linux CPU topology: logical CPU -> (package, core)."""
+    for cpu, (package, core) in cores.items():
+        folder = root / f"cpu{cpu}" / "topology"
+        folder.mkdir(parents=True)
+        (folder / "physical_package_id").write_text(f"{package}\n")
+        (folder / "core_id").write_text(f"{core}\n")
+    monkeypatch.setattr(settings, "_CPU_TOPOLOGY", root)
+
+
+def test_linux_affinity_limits_the_default(monkeypatch, tmp_path):
     fake_psutil(monkeypatch, logical=32, physical=16)
+    topology(monkeypatch, tmp_path, {0: (0, 0), 1: (0, 1), 2: (0, 2), 3: (0, 3)})
     monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2, 3}, raising=False)
     assert settings.pc_cpus() == (4, 4)
+
+
+def test_affinity_to_both_threads_of_cores_counts_the_cores(monkeypatch, tmp_path):
+    # CPUs 0 and 16 are the two threads of core 0, 1 and 17 of core 1.
+    fake_psutil(monkeypatch, logical=32, physical=16)
+    topology(monkeypatch, tmp_path, {0: (0, 0), 16: (0, 0), 1: (0, 1), 17: (0, 1)})
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 16, 1, 17}, raising=False)
+    assert settings.pc_cpus() == (2, 4)
+
+
+def test_affinity_without_a_readable_topology_counts_the_allowed_cpus(monkeypatch, tmp_path):
+    fake_psutil(monkeypatch, logical=32, physical=16)
+    monkeypatch.setattr(settings, "_CPU_TOPOLOGY", tmp_path / "missing")
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2, 3}, raising=False)
+    assert settings.pc_cpus() == (4, 4)
+
+
+def test_affinity_to_every_cpu_keeps_the_physical_count(monkeypatch, tmp_path):
+    fake_psutil(monkeypatch, logical=8, physical=4)
+    monkeypatch.setattr(settings, "_CPU_TOPOLOGY", tmp_path / "missing")
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(8)), raising=False)
+    assert settings.pc_cpus() == (4, 8)

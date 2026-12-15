@@ -31,12 +31,37 @@ def pc_cpus():
     import psutil
 
     threads = psutil.cpu_count() or 1
-    try:
-        threads = min(threads, len(os.sched_getaffinity(0))) or threads
-    except (AttributeError, OSError):
-        pass
     cores = psutil.cpu_count(logical=False) or threads
+    try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        allowed = None
+    if allowed and len(allowed) < threads:
+        threads = len(allowed)
+        # The allowed CPUs may be two threads of one core each.
+        cores = min(cores, _cores_of(allowed) or threads)
     return max(1, min(cores, threads)), threads
+
+
+#: Linux's description of each CPU's place in the processor.
+_CPU_TOPOLOGY = Path("/sys/devices/system/cpu")
+
+
+def _cores_of(cpus):
+    """How many physical cores the given logical CPUs belong to; None when unknown."""
+    cores = set()
+    for cpu in cpus:
+        folder = _CPU_TOPOLOGY / f"cpu{cpu}" / "topology"
+        try:
+            cores.add(
+                (
+                    (folder / "physical_package_id").read_text("ascii").strip(),
+                    (folder / "core_id").read_text("ascii").strip(),
+                )
+            )
+        except (OSError, ValueError):
+            return None
+    return len(cores)
 
 
 def pc_resources():
