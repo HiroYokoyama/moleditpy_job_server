@@ -10,6 +10,7 @@ from the command line.
 """
 
 import argparse
+import codecs
 import getpass
 import itertools
 import json
@@ -466,17 +467,49 @@ def cmd_logs(args, settings):
             print(line.decode("utf-8", errors="replace"))
         if not args.follow:
             return 0
-        stream.seek(size)
-        try:
-            while True:
+        identity = _file_identity(os.fstat(stream.fileno()))
+    return _follow_log(path, size, identity)
+
+
+def _file_identity(status):
+    return status.st_dev, status.st_ino
+
+
+def _follow_log(path, position, identity, pause=0.5):
+    """Print what is added to *path*, opening it only to read.
+
+    Held open, the log could not be rotated on Windows, and on Linux the old
+    file would be followed for good after a rotation. A new file, or one
+    shorter than what was read, is read from its start.
+    """
+    from .errors import ServerError
+    from .files import open_regular
+
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    try:
+        while True:
+            try:
+                stream = open_regular(path)
+            except ServerError as exc:
+                if exc.code != "file_missing":
+                    raise CliError(f"Cannot open {path} safely; linked logs are refused") from None
+                time.sleep(pause)  # between a rotation's rename and the new file
+                continue
+            with stream:
+                status = os.fstat(stream.fileno())
+                if _file_identity(status) != identity or status.st_size < position:
+                    identity, position = _file_identity(status), 0
+                    decoder.reset()
+                stream.seek(position)
                 chunk = stream.read()
-                if chunk:
-                    sys.stdout.write(chunk.decode("utf-8", errors="replace"))
-                    sys.stdout.flush()
-                else:
-                    time.sleep(0.5)
-        except KeyboardInterrupt:
-            return 0
+            position += len(chunk)
+            if chunk:
+                sys.stdout.write(decoder.decode(chunk))
+                sys.stdout.flush()
+            else:
+                time.sleep(pause)
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_drain(args, settings):

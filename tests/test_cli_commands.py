@@ -632,3 +632,32 @@ def test_a_state_filter_looks_past_the_newest_page(monkeypatch, tmp_path, capsys
     assert [job["id"] for job in listed] == [client.rows[i]["id"] for i in (0, 700, 1400, 2100)]
     assert run(monkeypatch, "jobs", "list", "--all", "--limit", "1500", "--json") == 0
     assert len(json.loads(capsys.readouterr().out)) == 1500
+
+
+def test_following_a_log_carries_on_after_it_is_rotated(monkeypatch, tmp_path, capsys):
+    settings = Settings(data_dir=str(tmp_path))
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: settings))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = logs / "gui.log"
+    log.write_bytes(b"old line\n")
+
+    def append(data):
+        with open(log, "ab") as stream:
+            stream.write(data)
+
+    def rotate():
+        log.rename(logs / "gui.log.1")
+        log.write_bytes(b"fresh\n")
+
+    steps = iter(
+        [
+            lambda: append(b"more \xe8\xa8"),
+            lambda: append(b"\x88\n"),
+            rotate,
+            lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+        ]
+    )
+    monkeypatch.setattr(cli, "time", types.SimpleNamespace(sleep=lambda seconds: next(steps)()))
+    assert run(monkeypatch, "logs", "gui", "-f") == 0
+    assert capsys.readouterr().out == "old line\nmore 計\nfresh\n"
