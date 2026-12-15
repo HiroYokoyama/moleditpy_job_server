@@ -1992,13 +1992,13 @@ class Dashboard(QDialog):
         )
 
     def _confirm_ca_replacement(self, candidate):
-        """A `.local` name needs a new CA, which every connecting PC must trust again."""
+        """Ask before a `.local` name replaces the CA; None if declined, else whether to retire it."""
         if not candidate.lan_hostname:
-            return True
-        from ..tls import needs_new_ca, retire_ca
+            return False
+        from ..tls import needs_new_ca
 
         if not needs_new_ca(candidate):
-            return True
+            return False
         answer = QMessageBox.question(
             self,
             "Replace the local CA?",
@@ -2008,8 +2008,7 @@ class Dashboard(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             self.message.setText(f"Not saved. {candidate.lan_hostname} needs a new local CA.")
-            return False
-        retire_ca(candidate)
+            return None
         return True
 
     def save_settings(self):
@@ -2052,9 +2051,15 @@ class Dashboard(QDialog):
                 },
             )
             candidate.validate()
-            if not self._confirm_ca_replacement(candidate):
+            retire = self._confirm_ca_replacement(candidate)
+            if retire is None:
                 return False
             candidate.save(self.config)
+            # Only once the new name is saved: a failed save must leave the CA in use.
+            if retire:
+                from ..tls import retire_ca
+
+                retire_ca(candidate)
             if candidate != self.settings:
                 self._unapplied = True
             self.settings = candidate
