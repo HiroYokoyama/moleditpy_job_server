@@ -125,6 +125,7 @@ class Maintenance:
         self.stop_event = threading.Event()
         self.thread = None
         self.failures = {}  # job id -> (attempts, next attempt monotonic time)
+        self.record_failures = {}  # the same, for job records
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -168,7 +169,7 @@ class Maintenance:
         """The record in each job folder whose job has had activity since."""
         from .records import write_stale
 
-        write_stale(self.db, self.settings)
+        write_stale(self.db, self.settings, failures=self.record_failures)
 
     # Abandoned uploads ---------------------------------------------------
 
