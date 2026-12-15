@@ -9,7 +9,7 @@ def test_output_the_console_cannot_encode_is_replaced():
     from job_server.cli import _SafeStream
 
     raw = io.BytesIO()
-    console = io.TextIOWrapper(raw, encoding="cp932")
+    console = io.TextIOWrapper(raw, encoding="cp932", newline="\n")
     _SafeStream(console).write("résumé � 😀 計算\n")
     console.flush()
     assert raw.getvalue().decode("cp932") == "r?sum? ? ? 計算\n"
