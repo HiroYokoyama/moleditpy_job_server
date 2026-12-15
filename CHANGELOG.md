@@ -3,6 +3,24 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.10.3 — 2026-12-15
+
+- The user input storage quota counts only jobs still uploading, waiting or running. Before, every finished job's inputs counted too, so a user who reached the quota once could never submit again.
+- A file that a running job is still writing can be downloaded. The checksum and the length now come from one look at the file, and the client takes the size from the response instead of the earlier listing; a resumed download reuses the digest of a file that has not changed.
+- Job inputs are hashed outside the shared database lock, so a large upload no longer stalls other requests; a file that changes while it is hashed is refused with 409.
+- Uploads left unfinished for 24 hours are cancelled (`upload_expired`) and their staging folders removed, including when an upload is cancelled by hand.
+- One unreadable `done.json` or `worker.json` marks only that job for a recheck, and the dispatcher keeps going. Job records that cannot be written are retried with a back-off.
+- WSL: a job whose process group file is missing is no longer marked LOST when it is cancelled.
+- Behind Tailscale Serve, every sign-in arrives from the loopback address, so sign-ins there are rate-limited per account and per device, with a shared limit of 200 a minute.
+- Finished folder names are limited to 180 UTF-8 bytes, not only 180 characters, and typographic single quotes are doubled when quoting for PowerShell.
+- Unknown keys in the settings file are ignored rather than stopping the server from loading it. `pc_cpus` counts only the physical cores of the CPUs the server is confined to.
+- The web page stays signed in once the administrator window lapses and then shows the administrator's own jobs, with a note saying so.
+- Dashboard: a call stuck behind a queued server operation recovers, job detail refresh works again after its connection is replaced, GiB fields that nobody edited keep their exact megabytes, and the local CA is retired only after the new settings are saved.
+- Daemon: `daemon.log` is written as UTF-8, printing never fails on a narrow console, a UTF-8 character is never split between two log pieces, following a log survives rotation, SIGTERM closes the server cleanly without local HTTPS, and the LAN certificate is renewed while the daemon runs.
+- Command line: options written before a subcommand are kept, and a short job ID or a state filter finds jobs older than the newest 1000.
+- The launcher's Exec line is escaped at both levels the desktop entry specification reads, the companion ZIP ships the client's licence and provenance files, the publication audit detects encrypted and DSA private keys, and the PyPI publish workflow smoke-tests the scripts of the release it publishes.
+- Tests that could pass without checking what they claim now fail when they miss it.
+
 ## 1.10.2 — 2026-12-14
 
 - Metadata release: re-released to refresh the Zenodo record so it
