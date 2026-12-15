@@ -19,7 +19,7 @@ from .auth import Auth
 from .core import build_wrapper
 from .db import Database
 from .errors import ServerError, reject
-from .files import contained, is_link, open_regular, stream_sha256
+from .files import DigestCache, contained, is_link, open_regular
 from .instance import InstanceLock
 from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
@@ -57,6 +57,8 @@ def create_app(settings=None, dispatch=True):
     jobs = Jobs(db, settings, auth)
     scheduler = Scheduler(db, jobs, settings)
     lock = InstanceLock(settings.root, port=settings.port)
+    # A resumed download would otherwise read the whole result again.
+    digests = DigestCache()
     host_usage()  # The first CPU reading only starts the measurement.
 
     @asynccontextmanager
@@ -537,7 +539,8 @@ def create_app(settings=None, dispatch=True):
         import os
 
         try:
-            size = os.fstat(stream.fileno()).st_size
+            info = os.fstat(stream.fileno())
+            size = info.st_size
             start, end = 0, size - 1
             if match:
                 start = int(match.group(1))
@@ -547,7 +550,7 @@ def create_app(settings=None, dispatch=True):
             # Invalid ranges must not force hashing a potentially large result.
             # The digest covers [0, size) of this descriptor, the snapshot whose
             # length is sent, so a file a running job is still writing verifies.
-            digest = stream_sha256(stream, size)
+            digest = digests.digest(stream, info, reuse=bool(match))
         except BaseException:
             stream.close()
             raise
