@@ -347,6 +347,7 @@ class Dashboard(QDialog):
         self.busy = False
         self._pending_tasks = deque()
         self._pending_lifecycle = set()
+        self._lifecycle_running = False
         # A save changed the file under a running daemon and no start followed.
         self._unapplied = False
         self.setup_dialog = None
@@ -1317,7 +1318,7 @@ class Dashboard(QDialog):
         STUCK_SECONDS the call is written to gui.log with its stack and
         abandoned: its result is ignored, and later work gets a new thread
         and a new connection. Server start, stop and restart wait longer on
-        purpose and are never abandoned (refresh does not run during them).
+        purpose and are never abandoned once they have begun.
         """
         if not self.busy and self._pending_tasks:
             LOG.warning("Queued operations were left waiting with no task running; starting them")
@@ -1364,6 +1365,10 @@ class Dashboard(QDialog):
     def refresh(self):
         self._watch_current_task()
         if self._pending_lifecycle:
+            # Only a start, stop or restart that has begun is waited out; one queued
+            # behind a call that never returns would otherwise never begin.
+            if not self._lifecycle_running:
+                self._recover_stuck_task()
             return
         self._recover_stuck_task()
 
@@ -2243,15 +2248,18 @@ class Dashboard(QDialog):
         action.setEnabled(False)
 
         def starting():
+            self._lifecycle_running = True
             self.set_status("warning", title, "Waiting for the server to confirm completion.")
 
         def finished(value):
+            self._lifecycle_running = False
             self._pending_lifecycle.discard(name)
             self.save_settings_button.setEnabled(not self._pending_lifecycle)
             action.setEnabled(True)
             done(value)
 
         def failed(message):
+            self._lifecycle_running = False
             self._pending_lifecycle.discard(name)
             self.save_settings_button.setEnabled(not self._pending_lifecycle)
             action.setEnabled(True)
