@@ -435,6 +435,10 @@ class Jobs:
                 control.mkdir(exist_ok=True)
                 (control / "cancel").touch()
             self.db.event(c, "cancel_requested", principal["user_id"], job_id)
+        if job["state"] == "UPLOADING":
+            from .maintenance import remove_staging
+
+            remove_staging(self.directory(job_id, True).parent)
         return self.public(self.authorize(job_id, principal))
 
     def outputs(self, job_id, principal, digest=True):

@@ -31,6 +31,8 @@ MEASURE_INTERVAL = 60
 RETRY_SECONDS = 60
 #: Failed moves after which a job is left where it is.
 MAX_ATTEMPTS = 10
+#: Seconds without upload activity after which a job still uploading is cancelled.
+UPLOAD_EXPIRY = 24 * 3600
 BACKUP_PREFIX = "server-"
 BACKUP_SUFFIX = ".db"
 EVENT_ARCHIVE_PREFIX = "events-"
@@ -72,6 +74,28 @@ def _truncate_bytes(text, limit):
         if size > limit:
             return text[:index]
     return text
+
+
+def remove_staging(folder):
+    """Delete a job's upload staging folder (staging/<id>) once the job will never run."""
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        logging.warning("Removing the upload folder %s failed: %s", folder, error)
+
+
+def _last_change(folder):
+    """The newest modification time in a folder tree, 0 when it does not exist."""
+    latest = 0.0
+    for directory, _, names in os.walk(folder):
+        for path in [directory, *(os.path.join(directory, name) for name in names)]:
+            try:
+                latest = max(latest, os.lstat(path).st_mtime)
+            except FileNotFoundError:
+                pass
+    return latest
 
 
 def unique_folder(parent, name):
@@ -121,6 +145,7 @@ class Maintenance:
 
     def run_once(self):
         steps = (
+            self.expire_uploads,
             self.measure_running,
             self.measure_finished,
             self.relocate_finished,
@@ -144,6 +169,43 @@ class Maintenance:
         from .records import write_stale
 
         write_stale(self.db, self.settings)
+
+    # Abandoned uploads ---------------------------------------------------
+
+    def expire_uploads(self, now=None):
+        """Cancel jobs whose upload has had no activity for UPLOAD_EXPIRY seconds.
+
+        An abandoned upload otherwise counts toward its owner's queue limit and
+        holds any job chained after it forever. Each chunk written updates a
+        staging file's time, which is the activity measured.
+        """
+        now = time.time() if now is None else now
+        cutoff = now - UPLOAD_EXPIRY
+        rows = self.db.rows(
+            "SELECT * FROM jobs WHERE state='UPLOADING' AND created_at<? ORDER BY created_at,id",
+            (cutoff,),
+        )
+        for job in rows:
+            if self.stop_event.is_set():
+                return
+            folder = work_directory(self.settings, job["work_root"], job["id"], staging=True)
+            if _last_change(folder) >= cutoff:
+                continue
+            expired = 0
+            with self.db.transaction() as c:
+                # Checked again under the lock uploads write in, so none lands in between.
+                if _last_change(folder) < cutoff:
+                    expired = c.execute(
+                        "UPDATE jobs SET state='CANCELLED',ended_at=?,reason='upload_expired',"
+                        "force_run=0,force_actor=NULL,relocate=? WHERE id=? AND state='UPLOADING'",
+                        (now, self.settings.relocates, job["id"]),
+                    ).rowcount
+                if expired:
+                    self.db.event(
+                        c, "job_upload_expired", job_id=job["id"], idle_hours=UPLOAD_EXPIRY // 3600
+                    )
+            if expired:
+                remove_staging(folder.parent)
 
     # Disk usage ----------------------------------------------------------
 
