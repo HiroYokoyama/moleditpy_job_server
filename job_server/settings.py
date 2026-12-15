@@ -1,7 +1,8 @@
 import json
+import logging
 import os
 import platform
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from socket import gethostname
 
@@ -394,11 +395,15 @@ class Settings:
             default = cls().root / "settings.json"
             if default.exists():
                 path = default
-        return (
-            cls(**json.loads(Path(path).read_text("utf-8"))).validate()
-            if path
-            else cls().validate()
-        )
+        if not path:
+            return cls().validate()
+        data = json.loads(Path(path).read_text("utf-8"))
+        known = {item.name for item in fields(cls)}
+        unknown = sorted(set(data) - known)
+        if unknown:
+            # Such as a file saved by a newer version before a downgrade.
+            logging.warning("Ignoring unknown settings in %s: %s", path, ", ".join(unknown))
+        return cls(**{key: value for key, value in data.items() if key in known}).validate()
 
     def save(self, path):
         atomic_write(path, json.dumps(asdict(self), indent=2).encode("utf-8"))
