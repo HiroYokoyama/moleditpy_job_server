@@ -15,11 +15,11 @@ from pathlib import Path
 from starlette.exceptions import HTTPException
 
 from . import PLUGIN_VERSION, gpus
-from .auth import Auth
+from .auth import SHARED_ADDRESS_LIMIT, Auth
 from .core import build_wrapper
 from .db import Database
 from .errors import ServerError, reject
-from .files import contained, is_link, open_regular, sha256
+from .files import DigestCache, contained, is_link, open_regular
 from .instance import InstanceLock
 from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
@@ -47,6 +47,16 @@ from .settings import Settings, pc_description
 TAILSCALE_LOGIN = re.compile(r"[!-~]+")
 
 
+def _whole_characters(data):
+    """Return ``data`` without a UTF-8 character cut off at its end."""
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 != 0x80:
+            needed = 4 if byte >= 0xF0 else 3 if byte >= 0xE0 else 2 if byte >= 0xC0 else 1
+            return data[:-back] if needed > back else data
+    return data
+
+
 def create_app(settings=None, dispatch=True):
     settings = (settings or Settings()).validate()
     # This PC's name and fixed status line, reported with its status.
@@ -57,6 +67,8 @@ def create_app(settings=None, dispatch=True):
     jobs = Jobs(db, settings, auth)
     scheduler = Scheduler(db, jobs, settings)
     lock = InstanceLock(settings.root, port=settings.port)
+    # A resumed download would otherwise read the whole result again.
+    digests = DigestCache()
     host_usage()  # The first CPU reading only starts the measurement.
 
     @asynccontextmanager
@@ -219,8 +231,18 @@ def create_app(settings=None, dispatch=True):
             return None
         return value
 
-    def limited(request):
-        auth.rate_limit(client(request))
+    def limited(request, subject):
+        address = client(request)
+        try:
+            shared = ipaddress.ip_address(address).is_loopback
+        except ValueError:
+            shared = False
+        if shared:
+            # Behind Tailscale Serve every client arrives from loopback, so one
+            # user's sign-ins must not use up everyone else's attempts.
+            auth.rate_limit(f"{address} {subject}", (address, SHARED_ADDRESS_LIMIT))
+        else:
+            auth.rate_limit(address)
 
     prefix = "/api/v1"
 
@@ -291,7 +313,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/auth/login")
     def login(body: Login, request: Request):
-        limited(request)
+        limited(request, "user:" + body.username)
         return auth.login(
             body.username,
             body.password,
@@ -303,7 +325,7 @@ def create_app(settings=None, dispatch=True):
     def web_login(body: Login, request: Request):
         if not settings.web_ui:
             reject(404, "not_found", "Web sign-in is disabled")
-        limited(request)
+        limited(request, "user:" + body.username)
         return auth.login(
             body.username,
             body.password,
@@ -323,14 +345,14 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/auth/challenge")
     def challenge(body: Challenge, request: Request):
-        limited(request)
+        limited(request, "device:" + body.device_id)
         return auth.challenge(
             body.device_id, address=client(request), tailscale_user=tailscale_user(request)
         )
 
     @app.post(prefix + "/auth/token")
     def token(body: Token, request: Request):
-        limited(request)
+        limited(request, "device:" + body.device_id)
         return auth.token(
             body.device_id,
             body.nonce,
@@ -354,7 +376,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.post(prefix + "/me/password")
     def change_password(body: PasswordChange, request: Request, p=Depends(principal)):
-        limited(request)
+        limited(request, "user:" + p["username"])
         return auth.change_password(
             p,
             body.current_password,
@@ -512,6 +534,11 @@ def create_app(settings=None, dispatch=True):
             size = os.fstat(stream.fileno()).st_size
             stream.seek(offset)
             data = stream.read(limit)
+        # Readers join pieces as text, so a character split between two pieces is left
+        # for the next one instead of decoding as two replacement characters.
+        whole = _whole_characters(data)
+        if whole or offset + len(data) >= size:
+            data = whole
         return {
             "offset": offset,
             "next_offset": offset + len(data),
@@ -537,7 +564,8 @@ def create_app(settings=None, dispatch=True):
         import os
 
         try:
-            size = os.fstat(stream.fileno()).st_size
+            info = os.fstat(stream.fileno())
+            size = info.st_size
             start, end = 0, size - 1
             if match:
                 start = int(match.group(1))
@@ -545,7 +573,9 @@ def create_app(settings=None, dispatch=True):
                 if start >= size or end < start:
                     reject(416, "invalid_range", "Range is outside file")
             # Invalid ranges must not force hashing a potentially large result.
-            digest = sha256(target)
+            # The digest covers [0, size) of this descriptor, the snapshot whose
+            # length is sent, so a file a running job is still writing verifies.
+            digest = digests.digest(stream, info, reuse=bool(match))
         except BaseException:
             stream.close()
             raise

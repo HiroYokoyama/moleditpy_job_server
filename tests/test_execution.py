@@ -65,7 +65,8 @@ def test_bash_wrapper_real_command(tmp_path):
     }
     script, _ = build_wrapper(spec, tmp_path.as_posix())
     path = tmp_path / "run.sh"
-    path.write_text(script)
+    # LF on Windows too: Git Bash reads "cd <dir>\r" as a folder that does not exist.
+    path.write_text(script, encoding="utf-8", newline="\n")
     result = subprocess.run([shell, path.as_posix()], capture_output=True, timeout=10)
     assert result.returncode == 7, result.stderr
     assert (tmp_path / "result.out").read_text() == "input text"
@@ -159,12 +160,25 @@ def test_running_cancel_waits_for_process_tree_exit(client, alice):
     deadline = time.monotonic() + NATIVE_WAIT
     while not (control / "worker.json").exists() and time.monotonic() < deadline:
         time.sleep(0.1)
-    supervisor = json.loads((control / "worker.json").read_text())
-    time.sleep(0.6)
-    try:
-        descendants = psutil.Process(supervisor["pid"]).children(recursive=True)
-    except psutil.NoSuchProcess:
-        descendants = []
+    if not (control / "worker.json").exists():
+        pytest.fail("The supervisor did not record itself")
+    supervisor = psutil.Process(json.loads((control / "worker.json").read_text())["pid"])
+
+    def sleeper_started():
+        for child in supervisor.children(recursive=True):
+            try:
+                if any(code in part for part in child.cmdline()):
+                    return True
+            except psutil.Error:
+                pass
+        return False
+
+    # Without the payload's own process in hand, the check below would pass vacuously.
+    while not sleeper_started() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if not sleeper_started():
+        pytest.fail("The payload's process did not start")
+    descendants = supervisor.children(recursive=True)
     response = client.post(f"/api/v1/jobs/{job_id}/cancel", headers=alice["headers"])
     assert response.json()["state"] == "RUNNING"
     job = wait_job(client, job_id, {"CANCELLED"})

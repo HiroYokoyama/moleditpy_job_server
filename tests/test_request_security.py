@@ -67,7 +67,7 @@ def test_bad_download_range_rejected_before_hashing(client, alice, monkeypatch, 
     def forbidden_hash(*args):
         raise AssertionError("Invalid ranges must not trigger a full-file hash")
 
-    monkeypatch.setattr("job_server.api.sha256", forbidden_hash)
+    monkeypatch.setattr("job_server.files.stream_sha256", forbidden_hash)
     response = client.get(
         f"/api/v1/jobs/{job_id}/files/result.txt",
         headers={**alice["headers"], "Range": range_value},

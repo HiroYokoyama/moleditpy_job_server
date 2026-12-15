@@ -1,7 +1,8 @@
 import json
+import logging
 import os
 import platform
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from socket import gethostname
 
@@ -30,12 +31,37 @@ def pc_cpus():
     import psutil
 
     threads = psutil.cpu_count() or 1
-    try:
-        threads = min(threads, len(os.sched_getaffinity(0))) or threads
-    except (AttributeError, OSError):
-        pass
     cores = psutil.cpu_count(logical=False) or threads
+    try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        allowed = None
+    if allowed and len(allowed) < threads:
+        threads = len(allowed)
+        # The allowed CPUs may be two threads of one core each.
+        cores = min(cores, _cores_of(allowed) or threads)
     return max(1, min(cores, threads)), threads
+
+
+#: Linux's description of each CPU's place in the processor.
+_CPU_TOPOLOGY = Path("/sys/devices/system/cpu")
+
+
+def _cores_of(cpus):
+    """How many physical cores the given logical CPUs belong to; None when unknown."""
+    cores = set()
+    for cpu in cpus:
+        folder = _CPU_TOPOLOGY / f"cpu{cpu}" / "topology"
+        try:
+            cores.add(
+                (
+                    (folder / "physical_package_id").read_text("ascii").strip(),
+                    (folder / "core_id").read_text("ascii").strip(),
+                )
+            )
+        except (OSError, ValueError):
+            return None
+    return len(cores)
 
 
 def pc_resources():
@@ -394,11 +420,15 @@ class Settings:
             default = cls().root / "settings.json"
             if default.exists():
                 path = default
-        return (
-            cls(**json.loads(Path(path).read_text("utf-8"))).validate()
-            if path
-            else cls().validate()
-        )
+        if not path:
+            return cls().validate()
+        data = json.loads(Path(path).read_text("utf-8"))
+        known = {item.name for item in fields(cls)}
+        unknown = sorted(set(data) - known)
+        if unknown:
+            # Such as a file saved by a newer version before a downgrade.
+            logging.warning("Ignoring unknown settings in %s: %s", path, ", ".join(unknown))
+        return cls(**{key: value for key, value in data.items() if key in known}).validate()
 
     def save(self, path):
         atomic_write(path, json.dumps(asdict(self), indent=2).encode("utf-8"))

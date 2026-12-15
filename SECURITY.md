@@ -114,14 +114,17 @@ a guarantee that vulnerabilities are absent. See [the audit](docs/SECURITY_AUDIT
 Request lengths and chunk sizes are bounded. Uvicorn limits concurrent connections and
 idle keepalive; the HTTPS proxy must impose total read/write deadlines and connection/IP
 rate limits for slow clients. Authentication has a daemon-local rolling limit of 20
-attempts/minute per socket peer; behind a proxy the peer is the proxy, so large labs
-should configure a suitable external per-client rate limiter as well.
+attempts/minute per socket peer. A loopback peer, such as Tailscale Serve or another
+local proxy, is shared by every client it forwards, so there the 20 attempts are per
+account and per device, with 200/minute for the peer as a whole; large labs should
+configure a suitable external per-client rate limiter as well.
 
 Resource reservation is advisory. Disk checks sample job directories and can overshoot
-between samples; use OS filesystem quotas for a strict cap. Cumulative declared input
-size is limited per user. Results are limited per job in this server, not aggregated
-per user. Restart recovery never automatically resubmits a claimed job. Ambiguous jobs
-retain their allocation until an administrator inspects the supervisor and payload.
+between samples; use OS filesystem quotas for a strict cap. The declared input size of
+a user's uploading, queued and running jobs together is limited per user. Results are
+limited per job in this server, not aggregated per user. Restart recovery never
+automatically resubmits a claimed job. Ambiguous jobs retain their allocation until an
+administrator inspects the supervisor and payload.
 
 Report vulnerabilities privately to the repository owner. Do not include real job data,
 passwords, bearer tokens or private keys in issues, logs or pull requests.

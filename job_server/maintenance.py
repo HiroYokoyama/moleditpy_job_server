@@ -31,6 +31,8 @@ MEASURE_INTERVAL = 60
 RETRY_SECONDS = 60
 #: Failed moves after which a job is left where it is.
 MAX_ATTEMPTS = 10
+#: Seconds without upload activity after which a job still uploading is cancelled.
+UPLOAD_EXPIRY = 24 * 3600
 BACKUP_PREFIX = "server-"
 BACKUP_SUFFIX = ".db"
 EVENT_ARCHIVE_PREFIX = "events-"
@@ -45,6 +47,11 @@ FOLDER_TIME_FORMAT = "%Y%m%d-%H%M"
 #: Bytes copied between checks for a stop request when a move crosses volumes.
 COPY_CHUNK = 16 * 1024 * 1024
 _UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
+#: Longest folder name component kept, in characters and in UTF-8 bytes. Filesystems
+#: limit a name to 255 bytes, and a moved folder adds the time prefix (14), a "_N"
+#: number, and during a cross-volume copy ".", ".partial-" and the job ID (60 in all).
+MAX_NAME_CHARS = 100
+MAX_NAME_BYTES = 180
 # Windows: rename across volumes. POSIX reports EXDEV.
 _CROSS_DEVICE_WINERROR = 17
 
@@ -52,12 +59,43 @@ _CROSS_DEVICE_WINERROR = 17
 def safe_component(text, fallback):
     """One folder name that is valid on Windows and POSIX and cannot climb or hide."""
     name = _UNSAFE.sub("_", str(text)).strip().strip(".").rstrip(" ")
-    name = name[:100].rstrip(" .")
+    name = _truncate_bytes(name[:MAX_NAME_CHARS], MAX_NAME_BYTES).rstrip(" .")
     if not name:
         return fallback
     if DEVICES.match(name):
         name = "_" + name
     return name
+
+
+def _truncate_bytes(text, limit):
+    size = 0
+    for index, character in enumerate(text):
+        size += len(character.encode("utf-8", "surrogatepass"))
+        if size > limit:
+            return text[:index]
+    return text
+
+
+def remove_staging(folder):
+    """Delete a job's upload staging folder (staging/<id>) once the job will never run."""
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        logging.warning("Removing the upload folder %s failed: %s", folder, error)
+
+
+def _last_change(folder):
+    """The newest modification time in a folder tree, 0 when it does not exist."""
+    latest = 0.0
+    for directory, _, names in os.walk(folder):
+        for path in [directory, *(os.path.join(directory, name) for name in names)]:
+            try:
+                latest = max(latest, os.lstat(path).st_mtime)
+            except FileNotFoundError:
+                pass
+    return latest
 
 
 def unique_folder(parent, name):
@@ -87,6 +125,7 @@ class Maintenance:
         self.stop_event = threading.Event()
         self.thread = None
         self.failures = {}  # job id -> (attempts, next attempt monotonic time)
+        self.record_failures = {}  # the same, for job records
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -107,6 +146,7 @@ class Maintenance:
 
     def run_once(self):
         steps = (
+            self.expire_uploads,
             self.measure_running,
             self.measure_finished,
             self.relocate_finished,
@@ -129,7 +169,44 @@ class Maintenance:
         """The record in each job folder whose job has had activity since."""
         from .records import write_stale
 
-        write_stale(self.db, self.settings)
+        write_stale(self.db, self.settings, failures=self.record_failures)
+
+    # Abandoned uploads ---------------------------------------------------
+
+    def expire_uploads(self, now=None):
+        """Cancel jobs whose upload has had no activity for UPLOAD_EXPIRY seconds.
+
+        An abandoned upload otherwise counts toward its owner's queue limit and
+        holds any job chained after it forever. Each chunk written updates a
+        staging file's time, which is the activity measured.
+        """
+        now = time.time() if now is None else now
+        cutoff = now - UPLOAD_EXPIRY
+        rows = self.db.rows(
+            "SELECT * FROM jobs WHERE state='UPLOADING' AND created_at<? ORDER BY created_at,id",
+            (cutoff,),
+        )
+        for job in rows:
+            if self.stop_event.is_set():
+                return
+            folder = work_directory(self.settings, job["work_root"], job["id"], staging=True)
+            if _last_change(folder) >= cutoff:
+                continue
+            expired = 0
+            with self.db.transaction() as c:
+                # Checked again under the lock uploads write in, so none lands in between.
+                if _last_change(folder) < cutoff:
+                    expired = c.execute(
+                        "UPDATE jobs SET state='CANCELLED',ended_at=?,reason='upload_expired',"
+                        "force_run=0,force_actor=NULL,relocate=? WHERE id=? AND state='UPLOADING'",
+                        (now, self.settings.relocates, job["id"]),
+                    ).rowcount
+                if expired:
+                    self.db.event(
+                        c, "job_upload_expired", job_id=job["id"], idle_hours=UPLOAD_EXPIRY // 3600
+                    )
+            if expired:
+                remove_staging(folder.parent)
 
     # Disk usage ----------------------------------------------------------
 

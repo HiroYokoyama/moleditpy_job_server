@@ -22,9 +22,11 @@ DESKTOP_APP_ID = "hyoko.moleditpy.jobserver"
 def _desktop_quote(argument):
     """Quote one Exec argument as the Desktop Entry specification asks."""
     if argument and not any(c in argument for c in " \t\n\"'\\><~|&;$*?#()`"):
-        return argument
-    escaped = "".join("\\" + c if c in '"`$\\' else c for c in argument)
-    return '"' + escaped.replace("%", "%%") + '"'
+        quoted = argument
+    else:
+        quoted = '"' + "".join("\\" + c if c in '"`$\\' else c for c in argument) + '"'
+    # Exec is also a string value, whose own escapes are undone before the quoting is read.
+    return quoted.replace("\\", "\\\\").replace("\n", "\\n").replace("%", "%%")
 
 
 def desktop_entry(python, package, icon, config=None):

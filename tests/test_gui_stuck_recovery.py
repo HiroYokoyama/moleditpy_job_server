@@ -275,3 +275,55 @@ def test_never_started_call_is_named_in_the_log(dashboard, monkeypatch):
     dashboard._recover_stuck_task()
     assert not dashboard.busy
     assert "it never started on a worker thread" in read_log(dashboard)
+
+
+def test_queued_server_operation_starts_after_a_stuck_call(dashboard, monkeypatch):
+    from job_server.ui import dashboard as module
+
+    release = threading.Event()
+    entered = threading.Event()
+
+    def blocked():
+        entered.set()
+        release.wait(10)
+        return "late"
+
+    dashboard.task(blocked, lambda _: None, interactive=False)
+    try:
+        assert entered.wait(2)
+        stuck_pool = dashboard.pool
+        ran, done = [], []
+        dashboard._server_task("restart", lambda: ran.append(1) or "ok", "Restarting", done.append)
+        assert dashboard._pending_tasks
+        monkeypatch.setattr(module, "STUCK_SECONDS", 0)
+        dashboard.refresh()
+        assert settle(dashboard, lambda: done == ["ok"])
+        assert ran == [1]
+        assert not dashboard._pending_lifecycle
+    finally:
+        release.set()
+    stuck_pool.waitForDone(5000)
+
+
+def test_a_running_server_operation_is_not_abandoned(dashboard, monkeypatch):
+    from job_server.ui import dashboard as module
+
+    release = threading.Event()
+    entered = threading.Event()
+
+    def restarting():
+        entered.set()
+        release.wait(10)
+        return "ok"
+
+    done = []
+    dashboard._server_task("restart", restarting, "Restarting", done.append)
+    try:
+        assert entered.wait(2)
+        task = dashboard._current_task
+        monkeypatch.setattr(module, "STUCK_SECONDS", 0)
+        dashboard.refresh()
+        assert dashboard._current_task is task and not task.abandoned
+    finally:
+        release.set()
+    assert settle(dashboard, lambda: done == ["ok"])

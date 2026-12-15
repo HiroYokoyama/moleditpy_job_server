@@ -5,6 +5,7 @@ import subprocess
 import time
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from job_server import scheduler as scheduler_module
@@ -72,15 +73,24 @@ def test_a_supervisor_error_that_cannot_stop_the_job_needs_a_recheck(tmp_path, m
 # Lost supervisors --------------------------------------------------------
 
 
+def unused_pid():
+    """A PID that does not exist: one the test cannot read would skip every check."""
+    pid = 4242
+    while psutil.pid_exists(pid):
+        pid += 1
+    return pid
+
+
 @pytest.fixture
 def running(client, alice, monkeypatch):
     """A running job whose supervisor is recorded and has exited."""
     job_id = reserve(client, alice).json()["id"]
     db = client.app.state.db
+    pid = unused_pid()
     with db.transaction() as c:
         c.execute(
-            "UPDATE jobs SET state='RUNNING',started_at=?,pid=4242,process_started=1.0 WHERE id=?",
-            (time.time() - 20, job_id),
+            "UPDATE jobs SET state='RUNNING',started_at=?,pid=?,process_started=1.0 WHERE id=?",
+            (time.time() - 20, pid, job_id),
         )
     monkeypatch.setattr(scheduler_module, "JOBS_END_WITH_SUPERVISOR", True)
     monkeypatch.setattr(
@@ -165,6 +175,7 @@ def test_a_windows_supervisor_still_running_is_not_released(client, running, mon
 def test_a_job_finishing_between_the_checks_is_recorded_normally(client, running, monkeypatch):
     use_executor(client, "linux")
     control = client.app.state.settings.root / "control" / running
+    control.mkdir(parents=True)
     real_exists = type(control).exists
     calls = []
 
@@ -172,13 +183,63 @@ def test_a_job_finishing_between_the_checks_is_recorded_normally(client, running
         # done.json appears after the first look, as a supervisor exiting just then.
         if path.name == "done.json":
             calls.append(path)
-            return len(calls) > 1
+            if len(calls) == 2:
+                (control / "done.json").write_text(
+                    json.dumps(
+                        {"state": "DONE", "exit_code": 0, "ended_at": time.time(), "reason": ""}
+                    )
+                )
         return real_exists(path)
 
     monkeypatch.setattr(type(control), "exists", exists)
-    client.app.state.scheduler.reconcile()
+    scheduler = client.app.state.scheduler
+    scheduler.reconcile()
+    assert len(calls) == 2  # Both looks were taken: the job was seen as not alive.
     job = state(client, running)
     assert job["state"] == "RUNNING" and not job["reason"].startswith("NEEDS_RECHECK")
+    scheduler.reconcile()
+    assert state(client, running) == {"state": "DONE", "reason": ""}
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("done.json", "{not json"),
+        ("done.json", "[]"),
+        ("done.json", '{"state": "DONE"}'),
+        ("worker.json", "{not json"),
+    ],
+)
+def test_an_unreadable_record_needs_a_recheck_and_others_still_dispatch(
+    client, alice, running, monkeypatch, name, content
+):
+    use_executor(client, "linux")
+    db = client.app.state.db
+    if name == "worker.json":
+        with db.transaction() as c:
+            c.execute("UPDATE jobs SET pid=NULL WHERE id=?", (running,))
+    control = client.app.state.settings.root / "control" / running
+    control.mkdir(parents=True)
+    (control / name).write_text(content)
+    other = reserve(client, alice).json()["id"]
+    client.post(f"/api/v1/jobs/{other}/commit", headers=alice["headers"])
+    launched = []
+    monkeypatch.setattr(
+        scheduler_module.subprocess, "Popen", lambda *a, **k: launched.append(a) or FakeProcess()
+    )
+    scheduler = client.app.state.scheduler
+    scheduler.tick()
+    job = state(client, running)
+    assert job == {"state": "RUNNING", "reason": "NEEDS_RECHECK: supervisor record unreadable"}
+    assert state(client, other)["state"] == "RUNNING" and len(launched) == 1
+
+
+class FakeProcess:
+    def __init__(self):
+        self.pid = unused_pid()
+
+    def poll(self):
+        return None
 
 
 # Linux and WSL process groups -------------------------------------------

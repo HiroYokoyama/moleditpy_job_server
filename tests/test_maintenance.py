@@ -303,10 +303,37 @@ def test_dashboard_folder_lookup_follows_the_move(tmp_path):
         ("", "job"),
         ("trailing. ", "trailing"),
         ("x" * 300, "x" * 100),
+        ("水" * 90, "水" * 60),
+        ("a" + "水" * 90, "a" + "水" * 59),
     ],
 )
 def test_safe_component(text, expected):
     assert safe_component(text, "job") == expected
+
+
+def test_long_japanese_name_moves_across_volumes(tmp_path):
+    # 90 three-byte characters are 270 bytes, over the 255-byte filesystem limit
+    # before the time prefix and the partial copy's suffix are even added.
+    with make_client(tmp_path, finished_date_prefix=True) as client:
+        alice = enroll(client)
+        job_id = run_job(client, alice, name="水" * 90)
+        real_rename = os.rename
+        calls = []
+
+        def rename(source, target):
+            if not calls:
+                calls.append(source)
+                raise OSError(errno.EXDEV, "cross-device")
+            return real_rename(source, target)
+
+        with mock.patch("job_server.maintenance.os.rename", rename):
+            maintenance(client).relocate_finished()
+        job = client.app.state.db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
+        assert job["relocate"] == 0 and job["archive_path"]
+        target = client.app.state.settings.finished_root / "alice"
+        (moved,) = target.iterdir()
+        assert moved.name.endswith("_" + "水" * 60)
+        assert (moved / "result.txt").is_file()
 
 
 @pytest.mark.parametrize("sub", ["jobs", "control", "tls", "backups"])

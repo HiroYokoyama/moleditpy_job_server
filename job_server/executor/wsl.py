@@ -39,9 +39,32 @@ def start(settings, job_id, wrapper, log):
     return process, wrapper.parent / ".server_process"
 
 
-def terminate(settings, process, pidfile, grace=0.5):
+def _process_group(process, pidfile, wait):
+    """The job's Linux process group, or None when the launcher ended without starting it.
+
+    The launcher writes the file just after starting the job, so it may not
+    exist yet while wsl.exe is starting up.
+    """
+    deadline = time.monotonic() + wait
+    while True:
+        ended = process.poll() is not None
+        try:
+            return int(pidfile.read_text().strip())
+        except FileNotFoundError:
+            if ended:
+                # Such as the work folder missing: the launcher exits before starting the job.
+                return None
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(0.1)
+
+
+def terminate(settings, process, pidfile, grace=0.5, wait=15):
     try:
-        pid = int(pidfile.read_text().strip())
+        pid = _process_group(process, pidfile, wait)
+        if pid is None:
+            process.wait(timeout=15)
+            return
         if pid <= 1:
             raise ValueError("Invalid WSL process group")
         for signal in ("-TERM", "-KILL"):

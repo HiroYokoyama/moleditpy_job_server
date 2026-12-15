@@ -43,6 +43,11 @@ _JOB_NUMBERS = (
 )
 
 
+def _stamp(info):
+    """What changes whenever a file is written, truncated or replaced."""
+    return (info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
+
+
 def work_directory(settings, work_root, job_id, staging=False, archive_path=""):
     if archive_path and not staging:
         # Moved to the finished-jobs folder once the job ended.
@@ -278,8 +283,11 @@ class Jobs:
             ).fetchone()[0]
             if queued >= self.settings.max_queued_per_user:
                 reject(429, "queue_quota", "User queue quota exceeded")
+            # Only jobs still in the queue count: an ended job's folder is the
+            # user's result, and counting it would lock the user out for good.
             reserved = c.execute(
-                "SELECT coalesce(sum(f.size),0) FROM job_files f JOIN jobs j ON j.id=f.job_id WHERE j.owner_id=?",
+                "SELECT coalesce(sum(f.size),0) FROM job_files f JOIN jobs j ON j.id=f.job_id "
+                "WHERE j.owner_id=? AND j.state IN ('UPLOADING','PENDING','RUNNING')",
                 (owner,),
             ).fetchone()[0]
             if (
@@ -364,8 +372,28 @@ class Jobs:
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-            complete = path.stat().st_size == total
-            if complete and sha256(path) != file["sha256"]:
+            info = path.stat()
+            complete = info.st_size == total
+            if not complete or file["complete"]:
+                c.execute(
+                    "UPDATE job_files SET complete=? WHERE job_id=? AND path=?",
+                    (int(complete), job_id, relative),
+                )
+                return {"offset": info.st_size, "complete": complete}
+            stamp = _stamp(info)
+        # Hashed outside the database lock, which every request and the
+        # dispatcher share; the stamp shows the file did not change meanwhile.
+        digest = sha256(path)
+        with self.db.transaction() as c:
+            principal = self.auth.current(principal)
+            job = self.authorize(job_id, principal)
+            if job["state"] != "UPLOADING":
+                reject(409, "upload_closed", "Job no longer accepts uploads")
+            info = path.stat() if path.exists() else None
+            if info is None or _stamp(info) != stamp:
+                offset = info.st_size if info else 0
+                reject(409, "upload_offset", f"Resume at offset {offset}")
+            if digest != file["sha256"]:
                 # A corrupt complete input can be retransmitted from zero.
                 with open_regular(path, "r+b") as stream:
                     stream.truncate(0)
@@ -375,10 +403,10 @@ class Jobs:
                 result = {"checksum_error": True}
             else:
                 c.execute(
-                    "UPDATE job_files SET complete=? WHERE job_id=? AND path=?",
-                    (int(complete), job_id, relative),
+                    "UPDATE job_files SET complete=1 WHERE job_id=? AND path=?",
+                    (job_id, relative),
                 )
-                result = {"offset": path.stat().st_size, "complete": complete}
+                result = {"offset": info.st_size, "complete": True}
         if result.get("checksum_error"):
             reject(409, "checksum_mismatch", "SHA-256 mismatch; resume at offset 0")
         return result
@@ -391,25 +419,44 @@ class Jobs:
             result.append({**file, "offset": path.stat().st_size if path.exists() else 0})
         return result
 
+    def _committable(self, job_id, principal):
+        """The job and its staged inputs' stamps, or the job alone once it left UPLOADING."""
+        principal = self.auth.current(principal)
+        job = self.authorize(job_id, principal)
+        if job["state"] != "UPLOADING":
+            if job["state"] in {"PENDING", "RUNNING"} | TERMINAL:
+                return principal, job, None
+            reject(409, "invalid_state", "Job cannot be committed")
+        staging = self.directory(job_id, True)
+        source = staging if staging.exists() else self.directory(job_id)
+        stamps = {}
+        for file in self.db.rows("SELECT * FROM job_files WHERE job_id=?", (job_id,)):
+            path = contained(source, file["path"])
+            if not path.exists() or path.stat().st_size != file["size"]:
+                reject(409, "incomplete_upload", "All manifest files must pass verification")
+            stamps[file["path"]] = (path, file["sha256"], _stamp(path.stat()))
+        return principal, job, stamps
+
     def commit(self, job_id, principal):
+        with self.db.transaction():
+            _, job, stamps = self._committable(job_id, principal)
+        if stamps is None:
+            return self.public(job)
+        # Hashed outside the database lock, which every request and the
+        # dispatcher share; the stamps show no input changed meanwhile.
+        for path, expected, _ in stamps.values():
+            if sha256(path) != expected:
+                reject(409, "incomplete_upload", "All manifest files must pass verification")
         with self.db.transaction() as c:
-            principal = self.auth.current(principal)
-            job = self.authorize(job_id, principal)
-            if job["state"] != "UPLOADING":
-                if job["state"] in {"PENDING", "RUNNING"} | TERMINAL:
-                    return self.public(job)
-                reject(409, "invalid_state", "Job cannot be committed")
+            principal, job, current = self._committable(job_id, principal)
+            if current is None:
+                return self.public(job)
+            if {name: entry[2] for name, entry in current.items()} != {
+                name: entry[2] for name, entry in stamps.items()
+            }:
+                reject(409, "incomplete_upload", "Inputs changed during verification; retry")
             staging = self.directory(job_id, True)
             work = self.directory(job_id)
-            source = staging if staging.exists() else work
-            for file in self.db.rows("SELECT * FROM job_files WHERE job_id=?", (job_id,)):
-                path = contained(source, file["path"])
-                if (
-                    not path.exists()
-                    or path.stat().st_size != file["size"]
-                    or sha256(path) != file["sha256"]
-                ):
-                    reject(409, "incomplete_upload", "All manifest files must pass verification")
             work.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             if staging.exists():
                 staging.replace(work)
@@ -435,6 +482,10 @@ class Jobs:
                 control.mkdir(exist_ok=True)
                 (control / "cancel").touch()
             self.db.event(c, "cancel_requested", principal["user_id"], job_id)
+        if job["state"] == "UPLOADING":
+            from .maintenance import remove_staging
+
+            remove_staging(self.directory(job_id, True).parent)
         return self.public(self.authorize(job_id, principal))
 
     def outputs(self, job_id, principal, digest=True):

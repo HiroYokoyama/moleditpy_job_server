@@ -2,8 +2,9 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
-from scripts.build_job_manager import build
+from scripts.build_job_manager import archive, build
 
 
 def test_companion_job_manager_routes_use_backend_not_transport(tmp_path):
@@ -119,3 +120,16 @@ def test_credentials_roundtrip_without_plaintext_private_key(tmp_path):
         assert b'"key"' not in path.read_bytes()
     else:
         assert path.stat().st_mode & 0o077 == 0
+
+
+def test_companion_zip_keeps_the_bundled_client_licences(tmp_path):
+    target = tmp_path / "job_manager"
+    build(target)
+    output = tmp_path / "companion.zip"
+    archive(target, output)
+    with ZipFile(output) as zipped:
+        names = set(zipped.namelist())
+    for name in ("LICENSE", "COPYING", "LICENSING.md", "PROVENANCE.json", "client.py"):
+        assert "job_manager/job_server_client/" + name in names
+    assert "job_manager/UPSTREAM_LICENSE" in names
+    assert not any("__pycache__" in name for name in names)

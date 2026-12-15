@@ -99,20 +99,20 @@ def test_real_daemon_accepts_lan_and_localhost_with_the_same_authentication(tmp_
         lan_bind_address=addresses[0],
     ).validate()
     servers, failures = [], []
-    real_app, real_server = server_app.create_app, server_app.uvicorn.Server
+    real_app = server_app.create_app
 
     def app_factory(settings):
         app = real_app(settings, dispatch=False)
         app.state.auth.create_initial_admin("fixture-admin", "synthetic-test-password")
         return app
 
-    def server_factory(config):
-        server = real_server(config)
-        servers.append(server)
-        return server
+    class RecordingServer(server_app.CoordinatedServer):
+        def __init__(self, config):
+            super().__init__(config)
+            servers.append(self)
 
     monkeypatch.setattr(server_app, "create_app", app_factory)
-    monkeypatch.setattr(server_app.uvicorn, "Server", server_factory)
+    monkeypatch.setattr(server_app, "CoordinatedServer", RecordingServer)
 
     def run():
         try:

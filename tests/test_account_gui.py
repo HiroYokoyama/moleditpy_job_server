@@ -287,7 +287,7 @@ def test_budget_can_be_set_to_this_pc_and_a_new_server_starts_there(
     dashboard.fields["cpus"].setValue(1)
     dashboard.match_pc_button.click()
     assert dashboard.fields["cpus"].value() == cpus
-    assert dashboard.fields["memory_mb"].mb() == pytest.approx(memory_mb, abs=64)
+    assert dashboard.fields["memory_mb"].mb() == memory_mb
 
 
 def test_near_simultaneous_usage_readings_agree(monkeypatch):
