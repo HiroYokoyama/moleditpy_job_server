@@ -47,19 +47,22 @@ def test_dispatcher_waits_a_full_tick_unless_woken():
 
     def tick():
         passes.append(time.monotonic())
-        if len(passes) == 2:
+        if len(passes) == 3:
             scheduler.stop_event.set()
 
     scheduler.tick = tick
     thread = threading.Thread(target=scheduler._loop)
-    started = time.monotonic()
     thread.start()
-    time.sleep(0.05)
+    deadline = time.monotonic() + TICK_SECONDS * 3
+    while len(passes) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
     scheduler.wake()
     thread.join(timeout=TICK_SECONDS * 3)
-    assert len(passes) == 2
-    # Woken, the second pass came long before the one-second tick.
-    assert passes[1] - started < TICK_SECONDS / 2
+    assert len(passes) == 3
+    # Not woken, the second pass waited the whole tick: no busy loop.
+    assert passes[1] - passes[0] >= TICK_SECONDS * 0.9
+    # Woken, the third pass came long before the one-second tick.
+    assert passes[2] - passes[1] < TICK_SECONDS / 2
 
 
 def test_a_successful_change_wakes_the_dispatcher(client, alice):
