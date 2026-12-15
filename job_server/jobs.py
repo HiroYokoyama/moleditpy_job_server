@@ -278,8 +278,11 @@ class Jobs:
             ).fetchone()[0]
             if queued >= self.settings.max_queued_per_user:
                 reject(429, "queue_quota", "User queue quota exceeded")
+            # Only jobs still in the queue count: an ended job's folder is the
+            # user's result, and counting it would lock the user out for good.
             reserved = c.execute(
-                "SELECT coalesce(sum(f.size),0) FROM job_files f JOIN jobs j ON j.id=f.job_id WHERE j.owner_id=?",
+                "SELECT coalesce(sum(f.size),0) FROM job_files f JOIN jobs j ON j.id=f.job_id "
+                "WHERE j.owner_id=? AND j.state IN ('UPLOADING','PENDING','RUNNING')",
                 (owner,),
             ).fetchone()[0]
             if (
