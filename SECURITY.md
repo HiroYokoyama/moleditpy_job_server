@@ -118,10 +118,11 @@ attempts/minute per socket peer; behind a proxy the peer is the proxy, so large 
 should configure a suitable external per-client rate limiter as well.
 
 Resource reservation is advisory. Disk checks sample job directories and can overshoot
-between samples; use OS filesystem quotas for a strict cap. Cumulative declared input
-size is limited per user. Results are limited per job in this server, not aggregated
-per user. Restart recovery never automatically resubmits a claimed job. Ambiguous jobs
-retain their allocation until an administrator inspects the supervisor and payload.
+between samples; use OS filesystem quotas for a strict cap. The declared input size of
+a user's uploading, queued and running jobs together is limited per user. Results are
+limited per job in this server, not aggregated per user. Restart recovery never
+automatically resubmits a claimed job. Ambiguous jobs retain their allocation until an
+administrator inspects the supervisor and payload.
 
 Report vulnerabilities privately to the repository owner. Do not include real job data,
 passwords, bearer tokens or private keys in issues, logs or pull requests.
