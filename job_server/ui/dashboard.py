@@ -355,6 +355,10 @@ class Dashboard(QDialog):
         self.detail_dialog = None
         self.history_rows = deque()
         self.span = DEFAULT_SPAN
+        # Until a span button is clicked, the lines widen with the time the window
+        # has been open, so a dashboard left running shows the whole stretch.
+        self._span_chosen = False
+        self._opened = time.monotonic()
         self.job_records = {}
         self.usernames = {}
         self.user_records = {}
@@ -612,7 +616,7 @@ class Dashboard(QDialog):
             button.setCheckable(True)
             button.setChecked((seconds, label) == DEFAULT_SPAN)
             button.setAutoRaise(True)
-            button.clicked.connect(lambda _=False, span=(seconds, label): self._set_span(span))
+            button.clicked.connect(lambda _=False, span=(seconds, label): self._choose_span(span))
             self.span_buttons.addButton(button)
             under.addWidget(button)
         layout.addLayout(under)
@@ -1492,6 +1496,7 @@ class Dashboard(QDialog):
             self._set_usage("memory_usage", memory_now, 100)
             self._show_gpus(resource)
             self._merge_history(data.get("history"))
+            self._grow_span()
             self._equalize_metric_cards()
             usernames = {u["id"]: u["username"] for u in data["users"]}
             self.usernames = usernames
@@ -1672,6 +1677,25 @@ class Dashboard(QDialog):
                 [(row[0], row[column] if len(row) > column else None) for row in self.history_rows],
                 gap=gap,
             )
+
+    def _choose_span(self, span):
+        self._span_chosen = True
+        self._set_span(span)
+
+    def _grow_span(self, now=None):
+        """The shortest span, no shorter than the default, that covers the time since
+        the window opened, up to the longest; never after a span was chosen."""
+        if self._span_chosen:
+            return
+        open_for = (time.monotonic() if now is None else now) - self._opened
+        wanted = next(
+            (span for span in SPANS if span[0] >= max(open_for, DEFAULT_SPAN[0])), SPANS[-1]
+        )
+        if wanted[0] <= self.span[0]:
+            return
+        self._set_span(wanted)
+        for button, span in zip(self.span_buttons.buttons(), SPANS):
+            button.setChecked(span == wanted)
 
     def _set_span(self, span):
         self.span = span

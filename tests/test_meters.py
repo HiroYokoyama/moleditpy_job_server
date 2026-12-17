@@ -105,6 +105,49 @@ def test_the_dashboard_draws_the_server_history_and_switches_span(tmp_path, qt, 
         board.close()
 
 
+def test_the_span_widens_with_the_time_open_until_a_button_is_clicked(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        opened = board._opened
+
+        def labels():
+            return [b.text() for b in board.span_buttons.buttons() if b.isChecked()]
+
+        board._grow_span(opened + 60)
+        assert board.span[1] == "15 min" and labels() == ["15 min"]
+        board._grow_span(opened + 16 * 60)
+        assert board.metric_trends["cpu"].span_label == "1 h" and labels() == ["1 h"]
+        board._grow_span(opened + 2 * 3600)
+        assert board.span[1] == "6 h" and labels() == ["6 h"]
+        board._grow_span(opened + 30 * 3600)
+        assert board.span[1] == "6 h", "Six hours is the longest span"
+    finally:
+        board.close()
+
+
+def test_a_clicked_span_is_kept(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        board.span_buttons.buttons()[0].click()
+        board._grow_span(board._opened + 3 * 3600)
+        assert board.span[1] == "5 min"
+        assert board.metric_trends["memory"].span_label == "5 min"
+    finally:
+        board.close()
+
+
 def test_cpu_trend_marks_where_every_core_is_busy(qt):
     from job_server.ui.meters import Trend
 
