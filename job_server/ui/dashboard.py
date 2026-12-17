@@ -1,5 +1,6 @@
 from ._qt_callbacks import connect_queued
-from .meters import DEFAULT_SPAN, SERIES_COLORS, SPANS, Gauge, Trend, percent
+from ..history import FINE_SECONDS, TIERS, thin
+from .meters import DEFAULT_SPAN, LONG_SPANS, SERIES_COLORS, SPANS, Gauge, Trend, percent
 import json
 import logging
 import os
@@ -359,6 +360,7 @@ class Dashboard(QDialog):
         # has been open, so a dashboard left running shows the whole stretch.
         self._span_chosen = False
         self._opened = time.monotonic()
+        self._thinned = 0.0
         self.job_records = {}
         self.usernames = {}
         self.user_records = {}
@@ -619,6 +621,14 @@ class Dashboard(QDialog):
             button.clicked.connect(lambda _=False, span=(seconds, label): self._choose_span(span))
             self.span_buttons.addButton(button)
             under.addWidget(button)
+        # The longest spans, rarely wanted, in a list so the buttons stay few.
+        self.long_span = QComboBox()
+        self.long_span.addItem("Longer...")
+        for _seconds, label in LONG_SPANS:
+            self.long_span.addItem(label)
+        self.long_span.setToolTip("Server load over days, kept in memory since the server started")
+        self.long_span.currentIndexChanged.connect(self._choose_long_span)
+        under.addWidget(self.long_span)
         layout.addLayout(under)
         filters = QHBoxLayout()
         self.job_caption = QLabel("Jobs — right-click for actions")
@@ -1649,10 +1659,24 @@ class Dashboard(QDialog):
             return
         last = self.history_rows[-1][0] if self.history_rows else 0
         self.history_rows.extend(row for row in history["samples"] if row[0] > last)
-        horizon = time.time() - history.get("keep_seconds", SPANS[-1][0])
+        now = history.get("now") or time.time()
+        horizon = now - history.get("keep_seconds", SPANS[-1][0])
         while self.history_rows and self.history_rows[0][0] < horizon:
             self.history_rows.popleft()
+        # A window left open collects every sample; once a minute the older ones are
+        # averaged the way the server keeps them, so a day open stays a few thousand rows.
+        if time.monotonic() - self._thinned >= 60:
+            self._thinned = time.monotonic()
+            self.history_rows = deque(thin(self.history_rows, now))
         gap = 3 * history.get("interval", 10)
+        # Older rows are averages a minute or more apart; a line through them breaks
+        # only where the server was not running.
+        tiers = [(now - FINE_SECONDS + gap, 3 * TIERS[0][0])] + [
+            (now - keep + 3 * period, 3 * coarser)
+            for (period, keep), (coarser, _) in zip(TIERS, TIERS[1:])
+        ]
+        for trend in self.metric_trends.values():
+            trend.tiers = tiers
         for key, column in self.HISTORY_COLUMNS.items():
             if key == "gpu_usage":
                 # A list per sample, one value per GPU: one line each.
@@ -1680,7 +1704,21 @@ class Dashboard(QDialog):
 
     def _choose_span(self, span):
         self._span_chosen = True
+        self.long_span.blockSignals(True)
+        self.long_span.setCurrentIndex(0)
+        self.long_span.blockSignals(False)
         self._set_span(span)
+
+    def _choose_long_span(self, index):
+        if index <= 0:
+            return
+        self._span_chosen = True
+        # No button stands for a span from the list.
+        self.span_buttons.setExclusive(False)
+        for button in self.span_buttons.buttons():
+            button.setChecked(False)
+        self.span_buttons.setExclusive(True)
+        self._set_span(LONG_SPANS[index - 1])
 
     def _grow_span(self, now=None):
         """The shortest span that covers the time since the window opened, up to the

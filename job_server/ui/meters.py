@@ -7,8 +7,20 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
-# The spans the dashboard offers, as (seconds, label); the server keeps the longest.
-SPANS = ((5 * 60, "5 min"), (15 * 60, "15 min"), (60 * 60, "1 h"), (6 * 60 * 60, "6 h"))
+# The spans the dashboard offers as buttons, as (seconds, label), and the longer
+# ones it offers in a list beside them; the server keeps the longest.
+SPANS = (
+    (5 * 60, "5 min"),
+    (15 * 60, "15 min"),
+    (60 * 60, "1 h"),
+    (6 * 60 * 60, "6 h"),
+    (24 * 60 * 60, "24 h"),
+)
+LONG_SPANS = (
+    (7 * 24 * 60 * 60, "7 days"),
+    (30 * 24 * 60 * 60, "30 days"),
+    (90 * 24 * 60 * 60, "3 months"),
+)
 DEFAULT_SPAN = SPANS[0]
 TREND_LIGHT, TREND_DARK = "#2a78d6", "#3987e5"
 #: One colour per line where a trend has several, such as one per GPU. The
@@ -126,6 +138,9 @@ class Trend(QWidget):
         self.samples = []
         self.span, self.span_label = DEFAULT_SPAN
         self.gap = 30.0
+        #: (time, gap) pairs: samples older than the time are averages, as far
+        #: apart as the gap allows before the line breaks.
+        self.tiers = ()
         self.marker = None
         #: Extra lines drawn instead of the single one: a list of sample lists.
         self.series = None
@@ -196,6 +211,9 @@ class Trend(QWidget):
         """The line's own height, above the small time axis."""
         return self.height() - QFontMetricsF(self._axis_font()).height() - 3
 
+    def _gap_after(self, when):
+        return max([self.gap] + [gap for older, gap in self.tiers if when < older])
+
     def _points(self, samples=None):
         """(time, value, point) per sample; a None point where the line must break."""
         now, top = self.clock(), self._scale()
@@ -204,7 +222,7 @@ class Trend(QWidget):
         points, previous = [], None
         for when, value in self._visible(samples):
             # The server samples every few seconds; a longer silence is time it was not running.
-            if previous is not None and when - previous > self.gap:
+            if previous is not None and when - previous > self._gap_after(previous):
                 points.append((previous, None, None))
             previous = when
             points.append(

@@ -129,8 +129,10 @@ def test_the_span_widens_with_the_time_open_until_a_button_is_clicked(tmp_path, 
         assert board.metric_trends["cpu"].span_label == "1 h" and labels() == ["1 h"]
         board._grow_span(opened + 2 * 3600)
         assert board.span[1] == "6 h" and labels() == ["6 h"]
-        board._grow_span(opened + 30 * 3600)
-        assert board.span[1] == "6 h", "Six hours is the longest span"
+        board._grow_span(opened + 7 * 3600)
+        assert board.span[1] == "24 h" and labels() == ["24 h"]
+        board._grow_span(opened + 30 * 24 * 3600)
+        assert board.span[1] == "24 h", "The list's longer spans are only ever chosen"
     finally:
         board.close()
 
@@ -162,3 +164,39 @@ def test_cpu_trend_marks_where_every_core_is_busy(qt):
     trend.grab()  # paints the dotted line and its label without error
     trend.set_marker(None)
     assert trend.marker is None
+
+
+def test_averaged_rows_do_not_break_the_line_but_a_silence_still_does(qt):
+    from job_server.ui.meters import Trend
+
+    now = 100_000.0
+    trend = Trend("%", 100, clock=lambda: now)
+    trend.resize(300, 60)
+    trend.set_span(24 * 3600, "24 h")
+    old = [(now - 20 * 3600 + 60 * step, 10.0) for step in range(60)]  # minute averages
+    old += [(now - 10 * 3600 + 60 * step, 10.0) for step in range(60)]  # after a silence
+    recent = [(now - 100 + 10 * step, 20.0) for step in range(10)]
+    trend.tiers = [(now - 6 * 3600 + 30, 180)]
+    trend.set_samples(old + recent, gap=30)
+    breaks = [when for when, _, point in trend._points() if point is None]
+    assert len(breaks) == 2, "Breaks only at the silence and before the recent samples"
+
+
+def test_a_longer_span_comes_from_the_list(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        board.long_span.setCurrentIndex(2)
+        assert board.span[1] == "30 days" and board.metric_trends["cpu"].span_label == "30 days"
+        assert not any(button.isChecked() for button in board.span_buttons.buttons())
+        board._grow_span(board._opened + 3 * 3600)
+        assert board.span[1] == "30 days", "A chosen span is kept"
+        board.span_buttons.buttons()[4].click()
+        assert board.span[1] == "24 h" and board.long_span.currentIndex() == 0
+    finally:
+        board.close()
