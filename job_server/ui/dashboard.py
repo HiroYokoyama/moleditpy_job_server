@@ -1669,7 +1669,7 @@ class Dashboard(QDialog):
             self._thinned = time.monotonic()
             self.history_rows = deque(thin(self.history_rows, now))
         gap = 3 * history.get("interval", 10)
-        # Older rows are averages a minute or more apart; a line through them breaks
+        # Older rows are averages minutes or hours apart; a line through them breaks
         # only where the server was not running.
         tiers = [(now - FINE_SECONDS + gap, 3 * TIERS[0][0])] + [
             (now - keep + 3 * period, 3 * coarser)

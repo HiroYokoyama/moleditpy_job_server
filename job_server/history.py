@@ -17,11 +17,13 @@ INTERVAL = 10
 FINE_SECONDS = 60 * 60
 #: (seconds averaged into one row, seconds kept), finest first. Each level is
 #: averaged from the one before it as its periods close.
+#: A dashboard card is a few hundred pixels wide, so each span keeps well under
+#: a thousand rows; each period is a whole multiple of the one before it.
 TIERS = (
-    (60, 24 * 60 * 60),
-    (5 * 60, 7 * 24 * 60 * 60),
-    (30 * 60, 30 * 24 * 60 * 60),
-    (2 * 60 * 60, 90 * 24 * 60 * 60),
+    (2 * 60, 24 * 60 * 60),
+    (10 * 60, 7 * 24 * 60 * 60),
+    (60 * 60, 30 * 24 * 60 * 60),
+    (3 * 60 * 60, 90 * 24 * 60 * 60),
 )
 KEEP_SECONDS = TIERS[-1][1]
 # Each sample: time, running, waiting, CPU in use %, memory in use %,
