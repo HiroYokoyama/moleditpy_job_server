@@ -5,7 +5,5 @@ title: "Job Server"
 authors:
   - family-names: "Yokoyama"
     given-names: "Hiromichi"
-version: "1.11.0"
-date-released: "2026-12-17"
 license: "LGPL-3.0-or-later"
 repository-code: "https://github.com/HiroYokoyama/moleditpy_job_server"
