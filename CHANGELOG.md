@@ -3,6 +3,13 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.11.0 — 2026-12-17
+
+- `{1}`, `{2}`, ... in a command name the job's input files in the order they were listed, by their path in the job folder, and `{all}` is every file, each its own quoted argument. The server used to fill in only the first file, so Job Manager jobs with several inputs handed the program a literal `{2}`. A number with no file behind it, or `{0}`, is refused when the job is submitted; `${1}` and `[1]` are left to the shell.
+- Web page: the submit form has an ordered input file list. Files and whole folders can be dropped on it, chosen with the file and folder pickers or pasted; folders keep their structure in the job folder. Rows are numbered as the command sees them and can be dragged or moved with arrows, renamed or moved into a folder, and removed. Choosing a file with a listed name again replaces it in place.
+- Web page: file names the server would refuse (reserved names, duplicates that differ only in case, a file named like another row's folder) are flagged on their row before anything is hashed or uploaded, and the command field shows what each `{N}` stands for and warns about numbers with no file.
+- Web page: uploads show progress over all files, can be stopped and continued by submitting again unchanged, hash files over 256 MiB in slices instead of reading them into memory whole, and a file dropped outside the form no longer makes the browser leave the page.
+
 ## 1.10.3 — 2026-12-15
 
 - The user input storage quota counts only jobs still uploading, waiting or running. Before, every finished job's inputs counted too, so a user who reached the quota once could never submit again.
