@@ -22,7 +22,14 @@ MAX_GPUS = 64
 #: nvidia-smi can stall for seconds while a driver wakes a GPU; the dashboard
 #: polls every few seconds and must not queue up behind it.
 _TIMEOUT_SECONDS = 5
-_CACHE_SECONDS = 2
+#: Each reading starts an nvidia-smi process. The load history reads every 10 s
+#: and the dashboard and each browser poll every few seconds, so a reading is
+#: shared for as long as the history's own interval.
+_CACHE_SECONDS = 10
+#: Where nvidia-smi is, or that it is absent, is looked up again this often, so
+#: a driver installed later is found without a restart. Searching PATH costs
+#: several milliseconds on Windows.
+_LOOKUP_SECONDS = 600
 
 _QUERY = (
     "--query-gpu=index,utilization.gpu,memory.used,memory.total,name",
@@ -31,6 +38,7 @@ _QUERY = (
 
 _lock = threading.Lock()
 _cached = (0.0, None)
+_located = (None, 0.0, None)  # (finder, when, path)
 
 
 #: Where the driver puts nvidia-smi when it is not on PATH: current Windows
@@ -61,8 +69,17 @@ def _nvidia_smi():
     return None
 
 
+def _program():
+    """_nvidia_smi(), remembered for a while, absence included."""
+    global _located
+    finder, taken, path = _located
+    if finder is not _nvidia_smi or time.monotonic() - taken >= _LOOKUP_SECONDS:
+        _located = (_nvidia_smi, time.monotonic(), _nvidia_smi())
+    return _located[2]
+
+
 def _run(*arguments):
-    program = _nvidia_smi()
+    program = _program()
     if not program:
         return ""
     try:

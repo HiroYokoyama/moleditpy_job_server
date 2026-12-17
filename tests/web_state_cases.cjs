@@ -677,7 +677,26 @@ async function multiFileSubmit() {
   assert.equal(uploads.busy,false);
 }
 
-const cases={multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+async function finishedFilesReadOnce() {
+  let listed=0;
+  const done={...job(JOB_A),state:'DONE',display_state:'DONE',exit_code:0};
+  const serve=steadyServer(()=>[done],{[JOB_A]:[{path:'result.out',size:1,sha256:'0'.repeat(64)}]});
+  const app=await application(async(url,options)=>{
+    if(url==='/api/v1/jobs/'+JOB_A+'/files')listed++;
+    if(url.startsWith('/api/v1/jobs/'+JOB_A+'/browse'))return response({path:'',entries:[]});
+    return serve(url,options);
+  });
+  signedIn(app);
+  const detail=app.call('detail');
+  await detail(JOB_A);await detail(JOB_A,false);await detail(JOB_A,false);
+  assert.equal(listed,1,'A finished job lists its folder once, not on every refresh');
+  await app.get('#refresh-detail').listeners.click();await new Promise(done=>setImmediate(done));await new Promise(done=>setImmediate(done));
+  assert.equal(listed,2,'Refresh reads the list again');
+  await detail(JOB_A);
+  assert.equal(listed,3,'Opening the job again reads it again');
+}
+
+const cases={finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){

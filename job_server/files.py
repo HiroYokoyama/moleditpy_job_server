@@ -198,21 +198,32 @@ class DigestCache:
 def disk_usage(root):
     """Total size of the regular files under a folder, in bytes.
 
-    Stat-only (no file is opened or read), links are not followed, and a
-    file that vanishes mid-walk is skipped: this runs on folders other
-    processes may still be writing.
+    Stat-only (no file is opened or read), links and junctions are not
+    followed, and a file that vanishes mid-walk is skipped: this runs on
+    folders other processes may still be writing. os.scandir entries carry
+    their stat on Windows, so a large folder costs one listing per directory
+    rather than a system call per file.
     """
-    total = 0
-    for directory, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = [name for name in dirs if not is_link(Path(directory) / name)]
-        for name in names:
-            path = Path(directory) / name
-            if is_link(path):
-                continue
-            try:
-                total += path.stat().st_size
-            except OSError:
-                continue
+    total, pending = 0, [os.fspath(root)]
+    while pending:
+        try:
+            entries = os.scandir(pending.pop())
+        except OSError:
+            continue
+        with entries:
+            for entry in entries:
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & getattr(
+                    stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+                ):
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(entry.path)
+                elif stat.S_ISREG(info.st_mode):
+                    total += info.st_size
     return total
 
 

@@ -118,6 +118,10 @@ class Interrupted(Exception):
     """
 
 
+#: Seconds between full checks for stale job records while nothing changes.
+RECORD_BACKSTOP = 60
+
+
 class Maintenance:
     def __init__(self, db, jobs, settings, supervisor_alive=lambda job: False):
         self.db, self.jobs, self.settings = db, jobs, settings
@@ -126,6 +130,7 @@ class Maintenance:
         self.thread = None
         self.failures = {}  # job id -> (attempts, next attempt monotonic time)
         self.record_failures = {}  # the same, for job records
+        self._records_seen = None  # (activity mark, monotonic time) of the last full check
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -167,9 +172,29 @@ class Maintenance:
 
     def write_records(self):
         """The record in each job folder whose job has had activity since."""
-        from .records import write_stale
+        from .records import BATCH, write_stale
 
-        write_stale(self.db, self.settings, failures=self.record_failures)
+        # Looking for stale records compares every job with its newest activity,
+        # which grows with the number of jobs. Nothing can have gone stale while
+        # no activity was added and no job changed, so that check is cheap and
+        # the full one still runs every minute as a backstop.
+        mark = self.db.rows(
+            "SELECT (SELECT MAX(seq) FROM events) AS seq, COUNT(*) AS jobs, "
+            "SUM(state='UPLOADING') AS uploading FROM jobs"
+        )[0]
+        mark = (mark["seq"], mark["jobs"], mark["uploading"])
+        now = time.monotonic()
+        seen = self._records_seen
+        if (
+            seen is not None
+            and seen[0] == mark
+            and now - seen[1] < RECORD_BACKSTOP
+            and not self.record_failures
+        ):
+            return
+        written = write_stale(self.db, self.settings, failures=self.record_failures)
+        # A full batch may have left more behind, so the next pass looks again.
+        self._records_seen = None if written >= BATCH else (mark, now)
 
     # Abandoned uploads ---------------------------------------------------
 
@@ -494,6 +519,10 @@ class Maintenance:
         """
         cutoff = self.event_cutoff(now)
         moved = 0
+        # Usually nothing is old enough: one row answers that, not a batch of them.
+        oldest = self.db.rows("SELECT timestamp FROM events ORDER BY seq LIMIT 1")
+        if not oldest or oldest[0]["timestamp"] >= cutoff:
+            return 0
         while not self.stop_event.is_set():
             # Oldest first by seq, which uses the primary key rather than a scan.
             rows = self.db.rows("SELECT * FROM events ORDER BY seq LIMIT ?", (EVENT_BATCH,))
