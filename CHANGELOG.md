@@ -3,6 +3,10 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.11.1 — 2026-12-17
+
+- Dashboard: until one of the span buttons is clicked, the trend lines widen with the time the window has been open, from 15 minutes to 1 hour and then 6 hours. A span you click is kept.
+
 ## 1.11.0 — 2026-12-17
 
 - `{1}`, `{2}`, ... in a command name the job's input files in the order they were listed, by their path in the job folder, and `{all}` is every file, each its own quoted argument. The server used to fill in only the first file, so Job Manager jobs with several inputs handed the program a literal `{2}`. A number with no file behind it, or `{0}`, is refused when the job is submitted; `${1}` and `[1]` are left to the shell.
