@@ -8,6 +8,7 @@ the gap shows on the lines.
 """
 
 import logging
+from bisect import bisect_left
 import threading
 import time
 from collections import deque
@@ -95,35 +96,35 @@ def average(rows):
 
 
 def downsample(rows, period):
-    """``rows`` (oldest first) as one averaged row per whole ``period`` seconds."""
+    """``rows`` (oldest first) as one averaged row per whole ``period`` seconds. A
+    period with a single row keeps that row as it is, so rows already thinned pass
+    through untouched and only those newly come into the band are averaged."""
     merged, current, key = [], [], None
     for row in rows:
         bucket = int(row[0] // period)
         if current and bucket != key:
-            merged.append(average(current))
+            merged.append(current[0] if len(current) == 1 else average(current))
             current = []
         current.append(row)
         key = bucket
     if current:
-        merged.append(average(current))
+        merged.append(current[0] if len(current) == 1 else average(current))
     return merged
 
 
 def thin(rows, now):
     """``rows`` with each age band reduced to its tier's period, as the server keeps
     them: what a client that has been collecting samples itself should hold."""
-    rows = [row for row in rows if row[0] >= now - KEEP_SECONDS]
-    result, newer = [], now - FINE_SECONDS
-    bands = [(newer, None)]
-    for period, keep in TIERS:
-        bands.append((now - keep, period))
-    # From the newest band to the oldest: each takes the rows between its start and
-    # the start of the band after it.
-    end = float("inf")
-    for start, period in bands:
-        band = [row for row in rows if start <= row[0] < end]
+    rows = list(rows)
+    times = [row[0] for row in rows]
+    # Band edges, newest first; each band is a slice found by bisection.
+    edges = [(now - FINE_SECONDS, None)] + [(now - keep, period) for period, keep in TIERS]
+    result, end = [], len(rows)
+    for start, period in edges:
+        first = bisect_left(times, start, 0, end)
+        band = rows[first:end]
         result[:0] = band if period is None else downsample(band, period)
-        end = start
+        end = first
     return result
 
 
