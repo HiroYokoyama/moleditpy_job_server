@@ -62,7 +62,17 @@ def render_command(template, values, windows=False):
     def tag(match):
         return match.group(1) or match.group(2)
 
-    known = [match for match in _TAG.finditer(template) if tag(match) in values]
+    # ``${1}`` is a shell parameter, never file 1, and ``[1]`` is a glob or an
+    # index: numbered file tags are only ever written ``{N}``.
+    known = [
+        match
+        for match in _TAG.finditer(template)
+        if tag(match) in values
+        and not (
+            tag(match).isdigit()
+            and (match.group(2) or (match.start() and template[match.start() - 1] == "$"))
+        )
+    ]
     markers = {match.start() for match in known}
     quoting, escaped = None, False
     for index, character in enumerate(template):
@@ -82,8 +92,21 @@ def render_command(template, values, windows=False):
     rendered, position, index = [], 0, 0
     while index < len(known):
         rendered.append(template[position : known[index].start()])
-        word, end = str(values[tag(known[index])]), known[index].end()
+        value, end = values[tag(known[index])], known[index].end()
         index += 1
+        if isinstance(value, (list, tuple)):
+            # {all}: one quoted word per file, so it cannot be glued to text.
+            follows = word_chars.match(template, end).group(0)
+            start = known[index - 1].start()
+            precedes = (
+                start and not template[start - 1].isspace() and template[start - 1] not in ";|&()<>"
+            )
+            if follows or precedes or (index < len(known) and known[index].start() == end):
+                raise ValueError("Write {all} as a word of its own, with a space either side")
+            rendered.append(" ".join(quote(str(item)) for item in value))
+            position = end
+            continue
+        word = str(value)
         while True:
             literal = word_chars.match(template, end).group(0)
             end += len(literal)
@@ -105,6 +128,7 @@ def build_wrapper(spec, workdir, windows=False, setup_commands=()):
     files = spec["files"]
     input_name = files[0]["path"] if files else ""
     from ._execution.schedulers.base import (
+        numbered_file_tags,
         placeholder_values,
         references_input,
         retired_tags_message,
@@ -123,6 +147,21 @@ def build_wrapper(spec, workdir, windows=False, setup_commands=()):
         walltime=str(resources["walltime_seconds"]),
     )
     values = placeholder_values(input_name, preset, spec["name"], str(workdir))
+    # {1}, {2}, ... are the uploaded files in manifest order, as the paths they
+    # have in the job folder (upstream flattens them to base names), and {all}
+    # is every file, each its own argument.
+    paths = [entry["path"] for entry in files]
+    values = {key: value for key, value in values.items() if not key.isdigit()}
+    values.update({str(number): path for number, path in enumerate(paths, 1)})
+    values["all"] = paths
+    missing = [number for number in numbered_file_tags(spec["command"]) if number > len(paths)]
+    if missing or 0 in numbered_file_tags(spec["command"]):
+        wanted = ", ".join("{%d}" % number for number in (missing or [0]))
+        raise ValueError(
+            f"The command uses {wanted}, but the job has {len(paths)} input file"
+            + ("" if len(paths) == 1 else "s")
+            + ". Files are numbered from {1} in the order they are listed."
+        )
     # The administrator's setup lines are not a template, so they keep any literal braces.
     from .gpus import environment_line
 

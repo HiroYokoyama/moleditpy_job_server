@@ -492,28 +492,217 @@ $('#previous-page').addEventListener('click',()=>{state.page=Math.max(0,state.pa
 $('#next-page').addEventListener('click',()=>{state.page++;safe(refresh);});
 $('#pause').addEventListener('click',()=>safe(async()=>{await api('POST','/admin/queue/pause',{paused:!state.paused});await refresh();}));
 
+// Input files for a new job, in the order the command numbers them: {1} is the first
+// row and also {input}. Each entry keeps the browser File and the path it gets in the
+// job folder, which a dropped or chosen folder fills with its own structure.
+const uploads={list:[],next:1,busy:false,abort:false,dragFrom:null};
+const UPLOAD_RESERVED=new Set(['.moleditpy_rc','.moleditpy_rc.tmp','moleditpy_run.sh','moleditpy_run.ps1','job.log','payload.ps1','.server_process','.moleditpy_server_job.json']);
+const UPLOAD_DEVICE=/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+// The server's own rules (files.validate_path), checked here so a bad name is shown on
+// its row before anything is hashed or reserved.
+function uploadPathProblem(path) {
+  if(!path||path.length>1024||path.includes('\\'))return 'Use a relative path with / between folders';
+  for(const part of path.split('/')){
+    if(!part||part==='.'||part==='..')return 'Empty, . or .. folder name';
+    if(/[. ]$/.test(part))return 'A name cannot end with a dot or a space';
+    if(part.length>255)return 'A name is longer than 255 characters';
+    if([...part].some(c=>c.charCodeAt(0)<32||':<>"|?*'.includes(c)))return 'Names cannot contain : < > " | ? * or control characters';
+    if(UPLOAD_DEVICE.test(part))return part+' is a reserved Windows device name';
+    if(UPLOAD_RESERVED.has(part.toLowerCase()))return part+' is reserved for the server';
+  }
+  return '';
+}
+// Per row: its own problem, or the clash the server would refuse (same name ignoring
+// case, or a file where another row needs a folder).
+function uploadProblems() {
+  const problems=uploads.list.map(entry=>uploadPathProblem(entry.path));
+  const seen=new Map();
+  uploads.list.forEach((entry,index)=>{const key=entry.path.toLowerCase();if(problems[index])return;if(seen.has(key)){problems[index]='Same path as row '+(seen.get(key)+1);return;}seen.set(key,index);});
+  uploads.list.forEach((entry,index)=>{
+    if(problems[index])return;const parts=entry.path.toLowerCase().split('/');
+    for(let depth=1;depth<parts.length;depth++){const folder=parts.slice(0,depth).join('/');if(seen.has(folder)){problems[index]='Row '+(seen.get(folder)+1)+' is a file named like this folder';break;}}
+  });
+  return problems;
+}
+function formatBytes(size) {
+  if(size<1024)return size+' B';
+  const units=['KiB','MiB','GiB','TiB'];let value=size/1024,unit=0;
+  while(value>=1024&&unit<units.length-1){value/=1024;unit++;}
+  return value.toFixed(value<10?1:0)+' '+units[unit];
+}
+// A file with the path of one already listed replaces it in place: choosing an edited
+// input again should not leave the old copy in the job.
+function addUploads(entries) {
+  if(uploads.busy)return;let replaced=0;
+  for(const {file,path} of entries){
+    const clean=String(path||file.name).replace(/^\/+/,'');
+    const index=uploads.list.findIndex(entry=>entry.path.toLowerCase()===clean.toLowerCase());
+    const entry={id:uploads.next++,file,path:clean};
+    if(index>=0){uploads.list[index]=entry;replaced++;}else uploads.list.push(entry);
+  }
+  renderUploads();
+  if(replaced)message(replaced+' listed file'+(replaced===1?' was':'s were')+' replaced by the new copy.');
+}
+function moveUpload(from,to) {
+  if(uploads.busy||from===to||from<0||to<0||from>=uploads.list.length||to>=uploads.list.length)return;
+  const [entry]=uploads.list.splice(from,1);uploads.list.splice(to,0,entry);renderUploads();
+}
+function removeUpload(index) { if(uploads.busy)return;uploads.list.splice(index,1);renderUploads(); }
+function clearUploads() { if(uploads.busy)return;uploads.list=[];renderUploads(); }
+function smallButton(parent,text,label,call,disabled) {
+  const element=document.createElement('button');element.type='button';element.textContent=text;
+  element.title=label;element.setAttribute('aria-label',label);element.disabled=!!disabled;
+  element.addEventListener('click',call);parent.append(element);return element;
+}
+function renderUploads() {
+  const list=$('#file-list'),problems=uploadProblems(),busy=uploads.busy,count=uploads.list.length;
+  list.replaceChildren(...uploads.list.map((entry,index)=>{
+    const row=document.createElement('li');row.className='file-row'+(problems[index]?' invalid':'');
+    row.draggable=!busy;row.dataset.index=String(index);
+    const number=document.createElement('span');number.className='file-number';number.textContent='{'+(index+1)+'}';
+    number.title=index?'Use {'+(index+1)+'} in the command':'Use {1} or {input} in the command';
+    const name=document.createElement('input');name.className='file-path';name.value=entry.path;name.disabled=busy;
+    name.setAttribute('aria-label','Path of file '+(index+1)+' in the job folder');name.spellcheck=false;
+    name.addEventListener('change',()=>{entry.path=name.value.trim().replace(/^\/+/,'');renderUploads();});
+    const size=document.createElement('small');size.className='file-size';size.textContent=formatBytes(entry.file.size);
+    const actions=document.createElement('span');actions.className='file-actions';
+    smallButton(actions,'↑','Move up',()=>moveUpload(index,index-1),busy||index===0);
+    smallButton(actions,'↓','Move down',()=>moveUpload(index,index+1),busy||index===count-1);
+    smallButton(actions,'×','Remove',()=>removeUpload(index),busy);
+    row.append(number,name,size,actions);
+    if(problems[index]){const problem=document.createElement('small');problem.className='file-problem';problem.textContent=problems[index];row.append(problem);}
+    row.addEventListener('dragstart',event=>{uploads.dragFrom=index;event.dataTransfer?.setData('application/x-job-file',String(index));if(event.dataTransfer)event.dataTransfer.effectAllowed='move';row.classList.add('dragging');});
+    row.addEventListener('dragend',()=>{uploads.dragFrom=null;row.classList.remove('dragging');});
+    row.addEventListener('dragover',event=>{if(uploads.dragFrom===null)return;event.preventDefault();row.classList.add('drop-target');});
+    row.addEventListener('dragleave',()=>row.classList.remove('drop-target'));
+    row.addEventListener('drop',event=>{if(uploads.dragFrom===null)return;event.preventDefault();event.stopPropagation();row.classList.remove('drop-target');const from=uploads.dragFrom;uploads.dragFrom=null;moveUpload(from,index);});
+    return row;
+  }));
+  const total=uploads.list.reduce((sum,entry)=>sum+entry.file.size,0),bad=problems.filter(Boolean).length;
+  $('#file-summary').textContent=count?count+' file'+(count===1?'':'s')+' · '+formatBytes(total)+(bad?' · '+bad+' to fix':''):'No files yet. A job can also run without any.';
+  $('#clear-files').hidden=!count;$('#clear-files').disabled=busy;
+  $('#drop-zone').classList.toggle('disabled',busy);
+  showPlaceholders();
+}
+// What {1}, {2}, ... in the command will be, and the numbers that have no file.
+function commandFileNumbers(command) {
+  const numbers=new Set();
+  for(const match of String(command||'').matchAll(/\{(\d+)\}/g))if(match.index===0||command[match.index-1]!=='$')numbers.add(Number(match[1]));
+  return [...numbers].sort((a,b)=>a-b);
+}
+function showPlaceholders() {
+  const command=$('#submit-form').elements?.command?.value||'',count=uploads.list.length;
+  const numbers=commandFileNumbers(command),missing=numbers.filter(number=>number<1||number>count);
+  const usesInput=/\{(input|stem|output|all)\}/.test(command)||numbers.length>0;
+  const hint=$('#placeholder-hint');
+  if(missing.length)hint.textContent='The command uses '+missing.map(n=>'{'+n+'}').join(', ')+', but '+(count?'only '+count+' file'+(count===1?' is':'s are')+' listed':'no files are listed')+'.';
+  else if(usesInput&&!count)hint.textContent='The command refers to an input file, but no files are listed.';
+  else if(count)hint.textContent=uploads.list.slice(0,6).map((entry,index)=>'{'+(index+1)+'} = '+entry.path).join(' · ')+(count>6?' · …':'')+(count>1?' · {all} = all '+count:'');
+  else hint.textContent='';
+  hint.classList.toggle('problem',missing.length>0||(usesInput&&!count));
+}
+// Folders dropped from the desktop arrive as entries to walk; a browser without that
+// API still hands over the plain files.
+function readEntries(reader) { return new Promise((resolve,reject)=>reader.readEntries(resolve,reject)); }
+async function walkEntry(entry,prefix,found) {
+  if(entry.isFile){found.push({file:await new Promise((resolve,reject)=>entry.file(resolve,reject)),path:prefix+entry.name});return;}
+  if(!entry.isDirectory)return;
+  const reader=entry.createReader();
+  for(let batch=await readEntries(reader);batch.length;batch=await readEntries(reader))
+    for(const child of [...batch].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})))await walkEntry(child,prefix+entry.name+'/',found);
+}
+async function droppedFiles(transfer) {
+  const entries=[...(transfer.items||[])].filter(item=>item.kind==='file').map(item=>item.webkitGetAsEntry?.()).filter(Boolean);
+  if(!entries.length)return [...(transfer.files||[])].map(file=>({file,path:file.name}));
+  const found=[];for(const entry of entries)await walkEntry(entry,'',found);return found;
+}
+function carriesFiles(event) { return [...(event.dataTransfer?.types||[])].includes('Files'); }
+function dropFiles(event) {
+  if(!carriesFiles(event))return;event.preventDefault();$('#drop-zone').classList.remove('over');
+  if(uploads.busy){message('Wait for the current upload to finish before adding files.');return;}
+  if(!state.me)return;
+  const transfer=event.dataTransfer;safe(async()=>addUploads(await droppedFiles(transfer)));
+}
+$('#add-files').addEventListener('click',()=>$('#file-picker').click());
+$('#add-folder').addEventListener('click',()=>$('#folder-picker').click());
+$('#file-picker').addEventListener('change',event=>{addUploads([...event.target.files].map(file=>({file,path:file.name})));event.target.value='';});
+$('#folder-picker').addEventListener('change',event=>{addUploads([...event.target.files].map(file=>({file,path:file.webkitRelativePath||file.name})));event.target.value='';});
+$('#clear-files').addEventListener('click',clearUploads);
+$('#drop-zone').addEventListener('keydown',event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();$('#file-picker').click();}});
+$('#drop-zone').addEventListener('dragenter',event=>{if(carriesFiles(event))$('#drop-zone').classList.add('over');});
+$('#drop-zone').addEventListener('dragleave',event=>{if(!event.currentTarget.contains?.(event.relatedTarget))$('#drop-zone').classList.remove('over');});
+$('#submit-form').addEventListener('paste',event=>{const files=[...(event.clipboardData?.files||[])];if(!files.length)return;event.preventDefault();addUploads(files.map(file=>({file,path:file.name})));});
+$('#submit-form').elements?.command?.addEventListener?.('input',showPlaceholders);
+// A file let go anywhere on the page would otherwise make the browser open it in this
+// tab and drop the sign-in. On the submit page it is added; elsewhere it is ignored.
+addEventListener('dragover',event=>{if(carriesFiles(event)){event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=$('#submit').hidden?'none':'copy';}});
+addEventListener('drop',event=>{if(!carriesFiles(event))return;event.preventDefault();if(!$('#submit').hidden)dropFiles(event);});
+addEventListener('beforeunload',event=>{if(uploads.busy){event.preventDefault();event.returnValue='';}});
+$('#cancel-upload').addEventListener('click',()=>{uploads.abort=true;$('#cancel-upload').disabled=true;$('#upload-progress').textContent='Stopping after this piece…';});
+renderUploads();
+
+// Web Crypto hashes a whole buffer at once, so very large files go through the bundled
+// hash a slice at a time instead of being read into memory whole.
+const WHOLE_FILE_DIGEST=256*1024*1024,DIGEST_SLICE=8*1024*1024;
+async function fileDigest(file,progress) {
+  if(globalThis.crypto?.subtle&&file.size<=WHOLE_FILE_DIGEST)return digest(await file.arrayBuffer());
+  const hash=sha256.create();
+  for(let offset=0;offset<file.size;offset+=DIGEST_SLICE){
+    if(uploads.abort)throw Object.assign(new Error('Upload stopped.'),{stopped:true});
+    hash.update(await file.slice(offset,offset+DIGEST_SLICE).arrayBuffer());progress(Math.min(file.size,offset+DIGEST_SLICE));
+  }
+  return hash.hex();
+}
+function setUploadBar(done,total) { const bar=$('#upload-bar');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=done; }
+function filePath(path) { return path.split('/').map(encodeURIComponent).join('/'); }
+
 $('#submit-form').addEventListener('submit',event=>{
   event.preventDefault();const form=event.currentTarget;return safe(async()=>{
     if(!state.me)throw new Error('Sign in before submitting a job.');
+    if(uploads.busy)return;
+    const problems=uploadProblems(),first=problems.findIndex(Boolean);
+    if(first>=0)throw new Error('Input file '+(first+1)+': '+problems[first]+'.');
+    const fields=form.elements,missing=commandFileNumbers(fields.command.value).filter(n=>n<1||n>uploads.list.length);
+    if(missing.length)throw new Error('The command uses '+missing.map(n=>'{'+n+'}').join(', ')+', but '+uploads.list.length+' input file'+(uploads.list.length===1?' is':'s are')+' listed. Files are numbered from {1} in list order.');
     const generation=state.generation;
     const submit=form.querySelector('[type=submit]');submit.disabled=true;
+    const entries=[...uploads.list],total=entries.reduce((sum,entry)=>sum+entry.file.size,0);
+    uploads.busy=true;uploads.abort=false;renderUploads();$('#cancel-upload').hidden=!entries.length;$('#cancel-upload').disabled=false;
     try{
-      const fields=form.elements,files=[...fields.files.files],manifest=[];
-      for(const file of files){$('#upload-progress').textContent='Verifying '+file.name+'…';manifest.push({path:file.name,size:file.size,sha256:await digest(await file.arrayBuffer())});}
+      const manifest=[];let hashed=0;
+      for(const [index,entry] of entries.entries()){
+        const label='Checking '+(index+1)+'/'+entries.length+' '+entry.path;$('#upload-progress').textContent=label+'…';
+        const sha=await fileDigest(entry.file,done=>{setUploadBar(hashed+done,total);$('#upload-progress').textContent=label+' · '+Math.floor(done/entry.file.size*100)+'%';});
+        if(uploads.abort)throw Object.assign(new Error('Upload stopped.'),{stopped:true});
+        manifest.push({path:entry.path,size:entry.file.size,sha256:sha});hashed+=entry.file.size;setUploadBar(hashed,total);
+      }
       const spec={name:fields.name.value,note:fields.note.value,command:fields.command.value,files:manifest,resources:{cpus_per_task:Number(fields.cpus.value),memory_mb:Math.max(0,Math.round(Number(fields.memory.value)*1024)),walltime_seconds:Number(fields.walltime.value),gpus:Number(fields.gpus?.value)||0},after_job:fields.after.value||null,chain_any:fields.chain_any.checked,auto_download:true,fetch_globs:fields.globs.value.split(',').map(x=>x.trim()).filter(Boolean)};
       const fingerprint=await digest(encoder.encode(JSON.stringify(spec)));
       requireSession(generation);
+      // The same job submitted again, after a stop or a lost connection, reuses its key:
+      // the server hands back the reservation and only the missing bytes are sent.
       const prior=JSON.parse(sessionStorage.getItem('pending-submit')||'null');
       const key=prior?.fingerprint===fingerprint?prior.key:randomId();
       sessionStorage.setItem('pending-submit',JSON.stringify({key,fingerprint}));
       const reservation=await api('POST','/jobs',spec,{headers:{'Idempotency-Key':key}});
-      const statuses=await api('GET','/jobs/'+reservation.id+'/uploads');
-      for(const entry of statuses){if(entry.complete)continue;const file=files.find(file=>file.name===entry.path);let offset=entry.offset;
-        while(offset<file.size){const end=Math.min(file.size,offset+state.capabilities.max_chunk_bytes);$('#upload-progress').textContent='Uploading '+file.name+' · '+Math.floor(offset/file.size*100)+'%';const result=await api('PUT','/jobs/'+reservation.id+'/files/'+encodeURIComponent(file.name),file.slice(offset,end),{headers:{'Content-Range':`bytes ${offset}-${end-1}/${file.size}`}});offset=result.offset;}
-        if(!file.size)await api('PUT','/jobs/'+reservation.id+'/files/'+encodeURIComponent(file.name),new Blob([]));
+      const statuses=await api('GET','/jobs/'+reservation.id+'/uploads'),byPath=new Map(entries.map(entry=>[entry.path,entry.file]));
+      let sent=statuses.reduce((sum,entry)=>sum+(entry.complete?entry.size:entry.offset),0);setUploadBar(sent,total);
+      for(const [index,entry] of statuses.entries()){if(entry.complete)continue;const file=byPath.get(entry.path);let offset=entry.offset;
+        if(!file)throw new Error('The server expects '+entry.path+', which is no longer listed. Submit again.');
+        while(offset<file.size){
+          if(uploads.abort)throw Object.assign(new Error('Upload stopped. Submit again unchanged to continue where it stopped.'),{stopped:true});
+          const end=Math.min(file.size,offset+state.capabilities.max_chunk_bytes);
+          $('#upload-progress').textContent='Uploading '+(index+1)+'/'+statuses.length+' '+entry.path+' · '+Math.floor(offset/file.size*100)+'% · all '+Math.floor(sent/Math.max(1,total)*100)+'%';
+          const result=await api('PUT','/jobs/'+reservation.id+'/files/'+filePath(entry.path),file.slice(offset,end),{headers:{'Content-Range':`bytes ${offset}-${end-1}/${file.size}`}});
+          sent+=result.offset-offset;offset=result.offset;setUploadBar(sent,total);
+        }
+        if(!file.size)await api('PUT','/jobs/'+reservation.id+'/files/'+filePath(entry.path),new Blob([]));
       }
-      await api('POST','/jobs/'+reservation.id+'/commit');sessionStorage.removeItem('pending-submit');$('#upload-progress').textContent='Job accepted.';message('');state.page=0;await refresh();await detail(reservation.id);
-    }finally{submit.disabled=false;}
+      await api('POST','/jobs/'+reservation.id+'/commit');sessionStorage.removeItem('pending-submit');
+      uploads.busy=false;uploads.list=[];renderUploads();
+      $('#upload-progress').textContent='Job accepted.';message('');state.page=0;await refresh();await detail(reservation.id);
+    }catch(error){if(error.stopped){$('#upload-progress').textContent=error.message;return;}$('#upload-progress').textContent='';throw error;}
+    finally{submit.disabled=false;uploads.busy=false;uploads.abort=false;$('#cancel-upload').hidden=true;setUploadBar(0,0);renderUploads();}
   });
 });
 async function detail(id,reset=true,{record=true}={}){

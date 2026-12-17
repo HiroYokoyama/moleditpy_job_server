@@ -388,7 +388,7 @@ async function submittedAndCompleted() {
   });
   signedIn(app);app.state.page=3;
   const field=value=>({value});
-  const form={querySelector:()=>({disabled:false}),elements:{files:{files:[]},name:field('submitted'),note:field('about 5 min'),command:field('echo synthetic'),cpus:field('1'),memory:field('0.5'),walltime:field('60'),after:field(''),chain_any:{checked:false},globs:field('*.out')}};
+  const form={querySelector:()=>({disabled:false}),elements:{name:field('submitted'),note:field('about 5 min'),command:field('echo synthetic'),cpus:field('1'),memory:field('0.5'),walltime:field('60'),after:field(''),chain_any:{checked:false},globs:field('*.out')}};
   await app.get('#submit-form').listeners.submit({preventDefault(){},currentTarget:form});
   assert.equal(submitted.note,'about 5 min','The note is sent with the job');
   assert.equal(app.state.page,0);assert.equal(app.state.job,'submitted');
@@ -621,7 +621,63 @@ async function staleAdminRefresh() {
   assert.equal(app.get('#jobs-body').children.length,1);
   assert.match(app.get('#jobs-caption').textContent,/Sign in again/);
 }
-const cases={priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+
+async function multiFileSubmit() {
+  const calls=[];let spec=null;const received=new Map();
+  const app=await application(async(url,options={})=>{
+    calls.push([options.method,url]);
+    if(url==='/api/v1/jobs'){spec=JSON.parse(options.body);return response({id:'multi'});}
+    if(url==='/api/v1/jobs/multi/uploads')return response(spec.files.map(file=>({path:file.path,size:file.size,offset:0,complete:false})));
+    const put=url.match(/^\/api\/v1\/jobs\/multi\/files\/(.+)$/);
+    if(put&&options.method==='PUT'){
+      const path=put[1],range=options.headers['Content-Range'];
+      const bytes=Buffer.from(await options.body.arrayBuffer());
+      received.set(path,Buffer.concat([received.get(path)||Buffer.alloc(0),bytes]));
+      const end=range?Number(range.match(/-(\d+)\//)[1])+1:0;return response({offset:end});
+    }
+    if(url.endsWith('/commit'))return response({});
+    if(url==='/api/v1/queue')return response({running:[],waiting:[],paused:false});
+    if(url==='/api/v1/system/resources')return response({running:0,pending:1});
+    const record={...job('multi'),state:'PENDING',display_state:'PENDING'};
+    if(url.startsWith('/api/v1/jobs?'))return response([record]);
+    if(url==='/api/v1/jobs/multi')return response(record);
+    if(url.includes('/log?'))return response({text:'',next_offset:0});
+    if(url.endsWith('/files'))return response([]);
+    throw new Error('Unexpected URL '+url);
+  });
+  signedIn(app);app.state.capabilities={max_chunk_bytes:4};
+  const uploads=app.call('uploads'),add=app.call('addUploads'),move=app.call('moveUpload'),problems=app.call('uploadProblems');
+  add([{file:new File(['alpha-data'],'a.inp'),path:'a.inp'},{file:new File(['bravo'],'b.xyz'),path:'sub dir/b.xyz'},{file:new File([''],'c.txt'),path:'c.txt'}]);
+  move(2,0);
+  assert.deepEqual([...uploads.list.map(entry=>entry.path)],['c.txt','a.inp','sub dir/b.xyz'],'Rows can be reordered');
+  assert.equal(app.get('#file-list').children[0].children[0].textContent,'{1}','Rows show the number the command uses');
+  // Choosing a file with a listed path again replaces it where it stands.
+  add([{file:new File(['ALPHA-DATA-2'],'a.inp'),path:'A.inp'}]);
+  assert.equal(uploads.list.length,3);assert.equal(uploads.list[1].path,'A.inp');
+  add([{file:new File(['x'],'job.log'),path:'job.log'},{file:new File(['x'],'sub dir'),path:'Sub Dir'}]);
+  const found=problems();
+  assert.match(found[3],/reserved/,'Server-reserved names are flagged on their row');
+  assert.match(found[2],/Row 5 is a file/,'A file named like another row\'s folder is flagged');
+  assert.equal(app.call('uploadPathProblem')('../x'),'Empty, . or .. folder name');
+  app.call('removeUpload')(4);app.call('removeUpload')(3);
+  assert.deepEqual([...problems()],['','','']);
+  const field=value=>({value});
+  const form=command=>({querySelector:()=>({disabled:false}),elements:{name:field('multi'),note:field(''),command:field(command),cpus:field('1'),memory:field('0.5'),walltime:field('0'),after:field(''),chain_any:{checked:false},globs:field('*.out')}});
+  await app.get('#submit-form').listeners.submit({preventDefault(){},currentTarget:form('run {1} {4}')});
+  assert.equal(spec,null,'A command naming a file that is not listed is stopped before anything is sent');
+  assert.match(app.get('#notice').textContent,/\{4\}/);
+  await app.get('#submit-form').listeners.submit({preventDefault(){},currentTarget:form('run {1} {2} {3} ${1}')});
+  assert.deepEqual([...spec.files.map(file=>file.path)],['c.txt','A.inp','sub dir/b.xyz'],'The manifest keeps the list order');
+  assert.equal(spec.files[1].sha256,createHash('sha256').update('ALPHA-DATA-2').digest('hex'));
+  assert.equal(received.get('A.inp').toString(),'ALPHA-DATA-2','Chunks reassemble the file');
+  assert.equal(received.get('sub%20dir/b.xyz').toString(),'bravo','Folders stay path segments in the URL');
+  assert.equal(received.get('c.txt').length,0,'An empty file is still uploaded');
+  assert.ok(calls.some(([method,url])=>method==='POST'&&url==='/api/v1/jobs/multi/commit'));
+  assert.equal(uploads.list.length,0,'The list is cleared once the job is accepted');
+  assert.equal(uploads.busy,false);
+}
+
+const cases={multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){
