@@ -200,3 +200,39 @@ def test_a_longer_span_comes_from_the_list(tmp_path, qt):
         assert board.span[1] == "24 h" and board.long_span.currentIndex() == 0
     finally:
         board.close()
+
+
+def test_a_minimized_dashboard_asks_the_server_nothing(tmp_path, qt, monkeypatch):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        asked = []
+        monkeypatch.setattr(board, "_recover_stuck_task", lambda: asked.append(1))
+        monkeypatch.setattr(board, "isMinimized", lambda: True)
+        board.refresh()
+        assert asked == [], "No request is started while minimized"
+        monkeypatch.setattr(board, "isMinimized", lambda: False)
+        board.refresh()
+        assert asked == [1]
+    finally:
+        board.close()
+
+
+def test_a_long_span_draws_at_most_two_points_a_pixel_and_keeps_peaks(qt):
+    from job_server.ui.meters import Trend
+
+    now = 1_000_000.0
+    trend = Trend("%", 100, clock=lambda: now)
+    trend.resize(200, 60)
+    trend.set_span(24 * 3600, "24 h")
+    samples = [(now - 86400 + 30 * step, 10.0) for step in range(2880)]
+    samples[1500] = (samples[1500][0], 95.0)
+    trend.set_samples(samples, gap=10**6)
+    points = [point for _, _, point in trend._points() if point is not None]
+    assert len(points) <= 2 * trend.width()
+    assert 95.0 in [value for _, value, point in trend._points() if point is not None]

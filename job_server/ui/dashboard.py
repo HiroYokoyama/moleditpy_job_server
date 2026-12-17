@@ -16,7 +16,7 @@ from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
+from PySide6.QtCore import QEvent, QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
 from PySide6.QtGui import QIcon, QAction, QBrush, QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -1378,6 +1378,10 @@ class Dashboard(QDialog):
 
     def refresh(self):
         self._watch_current_task()
+        # A minimized window shows nothing, so it asks the server nothing; the
+        # history it missed arrives in one piece when it is restored.
+        if self.isMinimized() and not self._pending_lifecycle:
+            return
         # The setup guide's own calls run meanwhile; only their lost results are collected.
         if self.setup_dialog is not None and self.setup_dialog.isVisible():
             return
@@ -3252,6 +3256,11 @@ class Dashboard(QDialog):
         self.timer.stop()
         # Window disposal never shuts down the separately owned daemon.
         super().closeEvent(event)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
+            QTimer.singleShot(0, self.refresh)
 
     def showEvent(self, event):
         self.timer.start()
