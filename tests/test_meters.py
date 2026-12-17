@@ -19,6 +19,7 @@ def test_a_trend_shows_its_span_and_breaks_across_silences(qt):
     now = 10_000.0
     trend = Trend("%", 100, clock=lambda: now)
     trend.resize(200, 46)
+    trend.set_span(*SPANS[1])  # 15 min
     samples = [(now - 600 + 10 * step, 50.0) for step in range(30)]  # 10 to 5 min ago
     samples += [(now - 100 + 10 * step, 70.0) for step in range(10)]  # the last 100 s
     trend.set_samples(samples, gap=30)
@@ -119,7 +120,10 @@ def test_the_span_widens_with_the_time_open_until_a_button_is_clicked(tmp_path, 
         def labels():
             return [b.text() for b in board.span_buttons.buttons() if b.isChecked()]
 
+        assert board.span[1] == "5 min" and labels() == ["5 min"], "A new window starts at 5 min"
         board._grow_span(opened + 60)
+        assert board.span[1] == "5 min"
+        board._grow_span(opened + 6 * 60)
         assert board.span[1] == "15 min" and labels() == ["15 min"]
         board._grow_span(opened + 16 * 60)
         assert board.metric_trends["cpu"].span_label == "1 h" and labels() == ["1 h"]
@@ -140,10 +144,10 @@ def test_a_clicked_span_is_kept(tmp_path, qt):
     board = Dashboard(config=config)
     board.timer.stop()
     try:
-        board.span_buttons.buttons()[0].click()
+        board.span_buttons.buttons()[1].click()
         board._grow_span(board._opened + 3 * 3600)
-        assert board.span[1] == "5 min"
-        assert board.metric_trends["memory"].span_label == "5 min"
+        assert board.span[1] == "15 min"
+        assert board.metric_trends["memory"].span_label == "15 min"
     finally:
         board.close()
 

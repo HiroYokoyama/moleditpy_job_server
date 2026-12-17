@@ -1683,14 +1683,12 @@ class Dashboard(QDialog):
         self._set_span(span)
 
     def _grow_span(self, now=None):
-        """The shortest span, no shorter than the default, that covers the time since
-        the window opened, up to the longest; never after a span was chosen."""
+        """The shortest span that covers the time since the window opened, up to the
+        longest; never after a span was chosen."""
         if self._span_chosen:
             return
         open_for = (time.monotonic() if now is None else now) - self._opened
-        wanted = next(
-            (span for span in SPANS if span[0] >= max(open_for, DEFAULT_SPAN[0])), SPANS[-1]
-        )
+        wanted = next((span for span in SPANS if span[0] >= open_for), SPANS[-1])
         if wanted[0] <= self.span[0]:
             return
         self._set_span(wanted)

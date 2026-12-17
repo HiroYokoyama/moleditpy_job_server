@@ -5,7 +5,7 @@ are those of the GitHub releases.
 
 ## 1.11.1 — 2026-12-17
 
-- Dashboard: until one of the span buttons is clicked, the trend lines widen with the time the window has been open, from 15 minutes to 1 hour and then 6 hours. A span you click is kept.
+- Dashboard: the trend lines open on 5 minutes instead of 15 and, until one of the span buttons is clicked, widen with the time the window has been open, to 15 minutes, 1 hour and then 6 hours. A span you click is kept.
 
 ## 1.11.0 — 2026-12-17
 

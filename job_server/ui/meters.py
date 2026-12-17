@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 # The spans the dashboard offers, as (seconds, label); the server keeps the longest.
 SPANS = ((5 * 60, "5 min"), (15 * 60, "15 min"), (60 * 60, "1 h"), (6 * 60 * 60, "6 h"))
-DEFAULT_SPAN = SPANS[1]
+DEFAULT_SPAN = SPANS[0]
 TREND_LIGHT, TREND_DARK = "#2a78d6", "#3987e5"
 #: One colour per line where a trend has several, such as one per GPU. The
 #: first is the single-line colour, so GPU 0 reads like every other trend.
