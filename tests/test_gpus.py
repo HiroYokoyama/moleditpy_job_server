@@ -292,3 +292,14 @@ def test_nvidia_smi_is_found_off_path(monkeypatch, tmp_path):
     assert gpus._nvidia_smi() == str(program)
     monkeypatch.setattr(gpus, "_FALLBACKS", (str(tmp_path / "absent"),))
     assert gpus._nvidia_smi() is None
+
+
+def test_the_nvidia_smi_lookup_is_remembered(monkeypatch):
+    looked = []
+    monkeypatch.setattr(gpus, "_located", (None, 0.0, None))
+    monkeypatch.setattr(gpus, "_nvidia_smi", lambda: looked.append(1))
+    assert gpus._program() is None and gpus._program() is None
+    assert looked == [1], "An absent nvidia-smi is not searched for on every reading"
+    monkeypatch.setattr(gpus, "_LOOKUP_SECONDS", 0)
+    gpus._program()
+    assert looked == [1, 1]

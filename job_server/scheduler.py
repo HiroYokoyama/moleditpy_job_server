@@ -32,6 +32,13 @@ def _record(path, keys):
     return record
 
 
+def _zombie(process):
+    """Whether ``process`` has exited and awaits its parent. Windows has no zombies,
+    and psutil answers status() there by listing every process on the PC, a few
+    milliseconds for each running job on every one-second tick."""
+    return os.name != "nt" and process.status() == psutil.STATUS_ZOMBIE
+
+
 class Scheduler:
     def __init__(self, db, jobs, settings):
         self.db, self.jobs, self.settings = db, jobs, settings
@@ -93,7 +100,7 @@ class Scheduler:
             return (
                 abs(process.create_time() - job["process_started"]) < 0.01
                 and process.is_running()
-                and process.status() != psutil.STATUS_ZOMBIE
+                and not _zombie(process)
             )
         except psutil.NoSuchProcess:
             return False
@@ -172,7 +179,7 @@ class Scheduler:
                 alive = (
                     abs(process.create_time() - job["process_started"]) < 0.01
                     and process.is_running()
-                    and process.status() != psutil.STATUS_ZOMBIE
+                    and not _zombie(process)
                 )
             except psutil.NoSuchProcess:
                 alive = False

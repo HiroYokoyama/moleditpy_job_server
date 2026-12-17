@@ -167,3 +167,13 @@ def test_a_job_measured_while_running_is_measured_once_more_after_it_ends(tmp_pa
     (jobs.directory("job1") / "late.bin").write_bytes(b"l" * 100)
     maintenance.measure_finished()
     assert db.one("SELECT * FROM jobs WHERE id='job1'")["disk_bytes"] == 15
+
+
+def test_disk_usage_counts_nested_files(tmp_path):
+    from job_server.files import disk_usage
+
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "x.bin").write_bytes(b"1" * 300)
+    (tmp_path / "y.bin").write_bytes(b"2" * 20)
+    assert disk_usage(tmp_path) == 320
+    assert disk_usage(tmp_path / "missing") == 0

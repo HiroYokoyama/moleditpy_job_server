@@ -19,6 +19,7 @@ def test_a_trend_shows_its_span_and_breaks_across_silences(qt):
     now = 10_000.0
     trend = Trend("%", 100, clock=lambda: now)
     trend.resize(200, 46)
+    trend.set_span(*SPANS[1])  # 15 min
     samples = [(now - 600 + 10 * step, 50.0) for step in range(30)]  # 10 to 5 min ago
     samples += [(now - 100 + 10 * step, 70.0) for step in range(10)]  # the last 100 s
     trend.set_samples(samples, gap=30)
@@ -105,6 +106,54 @@ def test_the_dashboard_draws_the_server_history_and_switches_span(tmp_path, qt, 
         board.close()
 
 
+def test_the_span_widens_with_the_time_open_until_a_button_is_clicked(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        opened = board._opened
+
+        def labels():
+            return [b.text() for b in board.span_buttons.buttons() if b.isChecked()]
+
+        assert board.span[1] == "5 min" and labels() == ["5 min"], "A new window starts at 5 min"
+        board._grow_span(opened + 60)
+        assert board.span[1] == "5 min"
+        board._grow_span(opened + 6 * 60)
+        assert board.span[1] == "15 min" and labels() == ["15 min"]
+        board._grow_span(opened + 16 * 60)
+        assert board.metric_trends["cpu"].span_label == "1 h" and labels() == ["1 h"]
+        board._grow_span(opened + 2 * 3600)
+        assert board.span[1] == "6 h" and labels() == ["6 h"]
+        board._grow_span(opened + 7 * 3600)
+        assert board.span[1] == "24 h" and labels() == ["24 h"]
+        board._grow_span(opened + 30 * 24 * 3600)
+        assert board.span[1] == "24 h", "The list's longer spans are only ever chosen"
+    finally:
+        board.close()
+
+
+def test_a_clicked_span_is_kept(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        board.span_buttons.buttons()[1].click()
+        board._grow_span(board._opened + 3 * 3600)
+        assert board.span[1] == "15 min"
+        assert board.metric_trends["memory"].span_label == "15 min"
+    finally:
+        board.close()
+
+
 def test_cpu_trend_marks_where_every_core_is_busy(qt):
     from job_server.ui.meters import Trend
 
@@ -115,3 +164,75 @@ def test_cpu_trend_marks_where_every_core_is_busy(qt):
     trend.grab()  # paints the dotted line and its label without error
     trend.set_marker(None)
     assert trend.marker is None
+
+
+def test_averaged_rows_do_not_break_the_line_but_a_silence_still_does(qt):
+    from job_server.ui.meters import Trend
+
+    now = 100_000.0
+    trend = Trend("%", 100, clock=lambda: now)
+    trend.resize(300, 60)
+    trend.set_span(24 * 3600, "24 h")
+    old = [(now - 20 * 3600 + 60 * step, 10.0) for step in range(60)]  # minute averages
+    old += [(now - 10 * 3600 + 60 * step, 10.0) for step in range(60)]  # after a silence
+    recent = [(now - 100 + 10 * step, 20.0) for step in range(10)]
+    trend.tiers = [(now - 3600 + 30, 180)]
+    trend.set_samples(old + recent, gap=30)
+    breaks = [when for when, _, point in trend._points() if point is None]
+    assert len(breaks) == 2, "Breaks only at the silence and before the recent samples"
+
+
+def test_a_longer_span_comes_from_the_list(tmp_path, qt):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        board.long_span.setCurrentIndex(2)
+        assert board.span[1] == "30 days" and board.metric_trends["cpu"].span_label == "30 days"
+        assert not any(button.isChecked() for button in board.span_buttons.buttons())
+        board._grow_span(board._opened + 3 * 3600)
+        assert board.span[1] == "30 days", "A chosen span is kept"
+        board.span_buttons.buttons()[4].click()
+        assert board.span[1] == "24 h" and board.long_span.currentIndex() == 0
+    finally:
+        board.close()
+
+
+def test_a_minimized_dashboard_asks_the_server_nothing(tmp_path, qt, monkeypatch):
+    from job_server.settings import Settings
+    from job_server.ui.dashboard import Dashboard
+
+    config = tmp_path / "settings.json"
+    Settings(data_dir=str(tmp_path)).save(config)
+    board = Dashboard(config=config)
+    board.timer.stop()
+    try:
+        asked = []
+        monkeypatch.setattr(board, "task", lambda *args, **kwargs: asked.append(1))
+        monkeypatch.setattr(board, "isMinimized", lambda: True)
+        board.refresh()
+        assert asked == [], "No request is started while minimized"
+        monkeypatch.setattr(board, "isMinimized", lambda: False)
+        board.refresh()
+        assert asked == [1]
+    finally:
+        board.close()
+
+
+def test_a_long_span_draws_at_most_two_points_a_pixel_and_keeps_peaks(qt):
+    from job_server.ui.meters import Trend
+
+    now = 1_000_000.0
+    trend = Trend("%", 100, clock=lambda: now)
+    trend.resize(200, 60)
+    trend.set_span(24 * 3600, "24 h")
+    samples = [(now - 86400 + 30 * step, 10.0) for step in range(2880)]
+    samples[1500] = (samples[1500][0], 95.0)
+    trend.set_samples(samples, gap=10**6)
+    points = [point for _, _, point in trend._points() if point is not None]
+    assert len(points) <= 2 * trend.width()
+    assert 95.0 in [value for _, value, point in trend._points() if point is not None]

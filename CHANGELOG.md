@@ -3,6 +3,18 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.12.0 — 2026-12-17
+
+- Server load history reaches back three months. The last hour keeps every 10-second sample; older load is kept as averages that grow coarser with age (2 minutes up to a day, 10 minutes up to a week, 1 hour up to 30 days, 3 hours up to three months), with queue counts at their peak so a short burst of jobs still shows. The 6-hour view is now drawn from 2-minute averages. A full history is about 3,500 rows, under 2 MiB of memory. It is still kept in memory only, so a restart begins it again.
+- Dashboard: the span buttons run from 5 minutes to 24 hours, and a list at their right end offers 7 days, 30 days and 3 months. The lines open on 5 minutes and, until a span is chosen, widen with the time the window has been open, up to 24 hours. A chosen span is kept. Lines through the averaged stretches break only where the server was not running, and a window left open thins the samples it collects the same way.
+- Dashboard: lighter on the PC it runs on. A trend draws at most two points per pixel column (the lowest and highest, so peaks still show), which cuts a long span's repaint by half or more; a window left open re-averages only the samples that crossed into an older band; and a minimized window stops asking the server for updates until it is restored.
+- Server: less of the PC spent on the server itself, so more goes to the calculations.
+  - A finished job's result files are listed once when the job is opened, in the web page, instead of every 5 seconds; the Refresh button reads them again. The job details window lists a running job's files every 30 seconds rather than with each 5-second update of its log.
+  - On Windows the dispatcher no longer asks for each running job's process status every second, which made psutil list every process on the PC; the process's start time already proves it is the same one.
+  - A job folder's size is measured with one directory listing per folder rather than a file-system call per file, about 40 times faster on large folders.
+  - Where nvidia-smi is, or that it is missing, is remembered for ten minutes, and a GPU reading is shared for 10 seconds, so the dashboard and browsers no longer start an nvidia-smi process every couple of seconds.
+  - The 5-second checks for job records needing an update and for activity old enough to archive do nothing while nothing has changed, instead of comparing every job.
+
 ## 1.11.0 — 2026-12-17
 
 - `{1}`, `{2}`, ... in a command name the job's input files in the order they were listed, by their path in the job folder, and `{all}` is every file, each its own quoted argument. The server used to fill in only the first file, so Job Manager jobs with several inputs handed the program a literal `{2}`. A number with no file behind it, or `{0}`, is refused when the job is submitted; `${1}` and `[1]` are left to the shell.

@@ -1126,7 +1126,14 @@ def test_history_and_resources_name_no_job_or_user(client, alice):
         headers=bob["headers"],
     )
     assert history.status_code == 200
-    assert set(history.json()) == {"interval", "keep_seconds", "fields", "now", "samples"}
+    assert set(history.json()) == {
+        "interval",
+        "keep_seconds",
+        "fields",
+        "now",
+        "resolution",
+        "samples",
+    }
     assert history.json()["samples"] and all(
         len(row) == len(history.json()["fields"]) for row in history.json()["samples"]
     )

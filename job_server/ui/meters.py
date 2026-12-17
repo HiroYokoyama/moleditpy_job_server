@@ -7,9 +7,21 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
-# The spans the dashboard offers, as (seconds, label); the server keeps the longest.
-SPANS = ((5 * 60, "5 min"), (15 * 60, "15 min"), (60 * 60, "1 h"), (6 * 60 * 60, "6 h"))
-DEFAULT_SPAN = SPANS[1]
+# The spans the dashboard offers as buttons, as (seconds, label), and the longer
+# ones it offers in a list beside them; the server keeps the longest.
+SPANS = (
+    (5 * 60, "5 min"),
+    (15 * 60, "15 min"),
+    (60 * 60, "1 h"),
+    (6 * 60 * 60, "6 h"),
+    (24 * 60 * 60, "24 h"),
+)
+LONG_SPANS = (
+    (7 * 24 * 60 * 60, "7 days"),
+    (30 * 24 * 60 * 60, "30 days"),
+    (90 * 24 * 60 * 60, "3 months"),
+)
+DEFAULT_SPAN = SPANS[0]
 TREND_LIGHT, TREND_DARK = "#2a78d6", "#3987e5"
 #: One colour per line where a trend has several, such as one per GPU. The
 #: first is the single-line colour, so GPU 0 reads like every other trend.
@@ -126,6 +138,9 @@ class Trend(QWidget):
         self.samples = []
         self.span, self.span_label = DEFAULT_SPAN
         self.gap = 30.0
+        #: (time, gap) pairs: samples older than the time are averages, as far
+        #: apart as the gap allows before the line breaks.
+        self.tiers = ()
         self.marker = None
         #: Extra lines drawn instead of the single one: a list of sample lists.
         self.series = None
@@ -196,29 +211,52 @@ class Trend(QWidget):
         """The line's own height, above the small time axis."""
         return self.height() - QFontMetricsF(self._axis_font()).height() - 3
 
+    def _gap_after(self, when):
+        limit = self.gap
+        for older, gap in self.tiers:
+            if when < older and gap > limit:
+                limit = gap
+        return limit
+
     def _points(self, samples=None):
-        """(time, value, point) per sample; a None point where the line must break."""
+        """(time, value, point) per drawn sample; a None point where the line must break.
+
+        A card is a few hundred pixels wide and a long span holds thousands of rows,
+        so each pixel column keeps only its lowest and highest sample: the line looks
+        the same, peaks included, for a fraction of the work on every repaint."""
         now, top = self.clock(), self._scale()
         ceiling = self._ceiling()
         width, height = self.width() - 2, self._plot_height() - ceiling - 2
-        points, previous = [], None
+        points, previous, column, bucket = [], None, None, []
+
+        def flush():
+            if len(bucket) > 2:
+                low = min(bucket, key=lambda entry: entry[1])
+                high = max(bucket, key=lambda entry: entry[1])
+                chosen = [low] if low is high else sorted((low, high), key=lambda e: e[0])
+            else:
+                chosen = bucket
+            for when, value, x in chosen:
+                y = ceiling + height * (1 - min(value, top) / top)
+                points.append((when, value, QPointF(x, y)))
+            bucket.clear()
+
         for when, value in self._visible(samples):
             # The server samples every few seconds; a longer silence is time it was not running.
-            if previous is not None and when - previous > self.gap:
+            if previous is not None and when - previous > self._gap_after(previous):
+                flush()
                 points.append((previous, None, None))
             previous = when
-            points.append(
-                (
-                    when,
-                    value,
-                    None
-                    if value is None
-                    else QPointF(
-                        1 + width * (1 - (now - when) / self.span),
-                        ceiling + height * (1 - min(value, top) / top),
-                    ),
-                )
-            )
+            if value is None:
+                flush()
+                points.append((when, None, None))
+                continue
+            x = 1 + width * (1 - (now - when) / self.span)
+            if int(x) != column:
+                flush()
+                column = int(x)
+            bucket.append((when, value, x))
+        flush()
         return points
 
     def paintEvent(self, _event):
@@ -269,8 +307,9 @@ class Trend(QWidget):
                 painter.setPen(QPen(_ink(self, 0.35), 1))
                 painter.drawLine(QPointF(x, 0), QPointF(x, self._plot_height()))
             return
+        points = self._points()
         path, started = QPainterPath(), False
-        for _when, _value, point in self._points():
+        for _when, _value, point in points:
             if point is None:
                 started = False
             elif started:
@@ -282,7 +321,7 @@ class Trend(QWidget):
         shade = QColor(color)
         shade.setAlphaF(0.10)
         run = []
-        for _when, _value, point in [*self._points(), (None, None, None)]:
+        for _when, _value, point in [*points, (None, None, None)]:
             if point is not None:
                 run.append(point)
                 continue

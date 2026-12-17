@@ -708,7 +708,7 @@ $('#submit-form').addEventListener('submit',event=>{
 async function detail(id,reset=true,{record=true}={}){
   if(!id)return;
   const request=++state.detailRequest;
-  state.job=id;if(reset){state.browseRequest++;clearList($('#browser-body'));$('#browse-path').textContent='/';state.jobInfo=null;$('#job-controls').hidden=true;state.offset=0;$('#log').textContent='';$('#detail-name').textContent='Loading…';$('#detail-id').textContent=id;$('#detail-spec').textContent='';clearList($('#result-files'));panel('detail',{record,job:id});state.job=id;}
+  state.job=id;if(reset){state.resultFiles=null;state.browseRequest++;clearList($('#browser-body'));$('#browse-path').textContent='/';state.jobInfo=null;$('#job-controls').hidden=true;state.offset=0;$('#log').textContent='';$('#detail-name').textContent='Loading…';$('#detail-id').textContent=id;$('#detail-spec').textContent='';clearList($('#result-files'));panel('detail',{record,job:id});state.job=id;}
   const current=()=>state.job===id&&state.detailRequest===request;
   const job=await api('GET','/jobs/'+id);if(!current())return;state.jobInfo=job;
   if(reset&&job.state!=='UPLOADING')safe(()=>browse(id,''));
@@ -741,7 +741,11 @@ async function detail(id,reset=true,{record=true}={}){
     if(following&&typeof box.scrollHeight==='number')box.scrollTop=box.scrollHeight;
   }
   state.offset=log.next_offset;
-  const files=['DONE','FAILED','CANCELLED','LOST'].includes(job.state)?await api('GET','/jobs/'+id+'/files'):[];
+  // A finished job's files no longer change, and listing a large folder costs the server a
+  // walk of it, so the list is read once per opening of the job (and again on Refresh).
+  const finished=['DONE','FAILED','CANCELLED','LOST'].includes(job.state);
+  const files=!finished?[]:state.resultFiles?.id===id?state.resultFiles.files:await api('GET','/jobs/'+id+'/files');
+  if(finished)state.resultFiles={id,files};
   if(!current())return;
   renderList($('#result-files'),[id,files],()=>files.map(entry=>{const row=document.createElement('li');const name=document.createElement('span');name.textContent=entry.path;const size=document.createElement('small');size.textContent=entry.size.toLocaleString()+' bytes';name.append(size);row.append(name);button(row,'Download',()=>download(id,entry));return row;}));
 }
@@ -757,7 +761,7 @@ $('#save-note').addEventListener('click',()=>safe(async()=>{
   if(state.noteEdited)return;
   $('#note-status').textContent=note?'Saved':'Cleared';await detail(id,false);
 }));
-$('#refresh-detail').addEventListener('click',()=>safe(()=>detail(state.job,false)));
+$('#refresh-detail').addEventListener('click',()=>{state.resultFiles=null;safe(()=>detail(state.job,false));});
 $('#cancel-job').addEventListener('click',()=>safe(async()=>{if(!confirm('Stop this job and its child processes?'))return;await api('POST','/jobs/'+state.job+'/cancel');await detail(state.job,false);}));
 $('#mark-lost').addEventListener('click',()=>safe(async()=>{if(!confirm('The server can no longer follow this job, for example after a restart of the server PC. Marking it lost releases its CPU and memory reservation. If its calculation might still be running, check first. Mark it lost?'))return;await api('POST','/admin/jobs/'+state.job+'/mark-lost');await detail(state.job,false);}));
 async function queueControl(action) {

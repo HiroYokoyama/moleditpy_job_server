@@ -1,5 +1,7 @@
 """Read-only job details with bounded log reads and stale-response rejection."""
 
+import time
+
 from PySide6.QtCore import QThreadPool, QTimer, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -19,6 +21,9 @@ from .dashboard import Task
 from .units import gb
 
 LOG_LIMIT = 65536
+#: Seconds between file lists while a running job is followed. Listing a large
+#: job folder costs the server a walk of it, and the log is what changes.
+FILES_EVERY = 30
 FILE_LIMIT = 1000
 FOLLOW_MS = 5000
 FINISHED = {"DONE", "FAILED", "CANCELLED", "LOST"}
@@ -42,6 +47,8 @@ class JobDetailDialog(QDialog):
         self.owner = "—"
         self.shown_job = None
         self.finished_job = False
+        self._files_at = 0.0
+        self._file_total = 0
         # An unfinished job is followed until it ends, without the user pressing Refresh.
         self.follow = QTimer(self)
         self.follow.setInterval(FOLLOW_MS)
@@ -116,7 +123,7 @@ class JobDetailDialog(QDialog):
 
     def _follow(self):
         if self.isVisible() and not self.finished_job and self.refresh_button.isEnabled():
-            self.refresh()
+            self.refresh(follow=True)
 
     def invalidate(self, message):
         self.generation += 1
@@ -130,9 +137,14 @@ class JobDetailDialog(QDialog):
         self.status.setText(message)
         self.refresh_button.setEnabled(True)
 
-    def refresh(self):
+    def refresh(self, follow=False):
         if self.job_id is None:
             return
+        want_files = (
+            not follow
+            or self.shown_job != self.job_id
+            or time.monotonic() - self._files_at >= FILES_EVERY
+        )
         # Refreshing the job on screen keeps it there until the answer arrives:
         # blanking every field first made each refresh flash.
         if self.shown_job == self.job_id:
@@ -149,7 +161,12 @@ class JobDetailDialog(QDialog):
             metadata = client.request("GET", f"/jobs/{identifier}/log?limit=1")
             offset = max(0, metadata.get("size", 0) - LOG_LIMIT)
             log = client.request("GET", f"/jobs/{identifier}/log?offset={offset}&limit={LOG_LIMIT}")
-            files = client.request("GET", f"/jobs/{identifier}/files?digest=0")
+            # A finished job's list is always read: it is the one that is kept.
+            files = (
+                client.request("GET", f"/jobs/{identifier}/files?digest=0")
+                if want_files or job.get("state") in FINISHED
+                else None
+            )
             return job, log, files
 
         task = Task(work)
@@ -208,13 +225,16 @@ class JobDetailDialog(QDialog):
             if self.command.toPlainText() != spec.get("command", ""):
                 self.command.setPlainText(spec.get("command", ""))
             self._show_log(log.get("text", ""))
-            self.dashboard.fill(
-                self.files,
-                [
-                    tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
-                    for entry in files[:FILE_LIMIT]
-                ],
-            )
+            if files is not None:
+                self._files_at = time.monotonic()
+                self._file_total = len(files)
+                self.dashboard.fill(
+                    self.files,
+                    [
+                        tuple(str(entry.get(key, "—")) for key in ("path", "size", "sha256"))
+                        for entry in files[:FILE_LIMIT]
+                    ],
+                )
             # A running job's files are still changing, so their digests
             # would be stale at once and cost the server a read of every file.
             if files and job.get("state") in FINISHED:
@@ -228,9 +248,9 @@ class JobDetailDialog(QDialog):
             self.status.setText(
                 f"Latest output from byte {log.get('offset', 0)}. "
                 + (
-                    f"Showing the first {FILE_LIMIT} of {len(files)} files."
-                    if len(files) > FILE_LIMIT
-                    else f"{len(files)} result files."
+                    f"Showing the first {FILE_LIMIT} of {self._file_total} files."
+                    if self._file_total > FILE_LIMIT
+                    else f"{self._file_total} result files."
                 )
             )
             self.refresh_button.setEnabled(True)
