@@ -212,7 +212,7 @@ def test_a_minimized_dashboard_asks_the_server_nothing(tmp_path, qt, monkeypatch
     board.timer.stop()
     try:
         asked = []
-        monkeypatch.setattr(board, "_recover_stuck_task", lambda: asked.append(1))
+        monkeypatch.setattr(board, "task", lambda *args, **kwargs: asked.append(1))
         monkeypatch.setattr(board, "isMinimized", lambda: True)
         board.refresh()
         assert asked == [], "No request is started while minimized"
