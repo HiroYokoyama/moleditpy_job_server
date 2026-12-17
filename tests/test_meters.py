@@ -176,7 +176,7 @@ def test_averaged_rows_do_not_break_the_line_but_a_silence_still_does(qt):
     old = [(now - 20 * 3600 + 60 * step, 10.0) for step in range(60)]  # minute averages
     old += [(now - 10 * 3600 + 60 * step, 10.0) for step in range(60)]  # after a silence
     recent = [(now - 100 + 10 * step, 20.0) for step in range(10)]
-    trend.tiers = [(now - 6 * 3600 + 30, 180)]
+    trend.tiers = [(now - 3600 + 30, 180)]
     trend.set_samples(old + recent, gap=30)
     breaks = [when for when, _, point in trend._points() if point is None]
     assert len(breaks) == 2, "Breaks only at the silence and before the recent samples"

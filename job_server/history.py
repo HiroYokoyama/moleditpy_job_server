@@ -1,8 +1,8 @@
 """Server load, recorded whether or not anyone is watching.
 
 The dashboard and the Web UI draw their trend lines from this, so the lines
-are already there when a window opens or a user signs in. The last six hours
-keep every sample; older load is kept as averages that grow coarser with age,
+are already there when a window opens or a user signs in. The last hour keeps
+every sample; older load is kept as averages that grow coarser with age,
 up to three months. It lives in memory only: a restart begins it again, and
 the gap shows on the lines.
 """
@@ -14,7 +14,7 @@ from collections import deque
 
 INTERVAL = 10
 #: Every sample is kept this long.
-FINE_SECONDS = 6 * 60 * 60
+FINE_SECONDS = 60 * 60
 #: (seconds averaged into one row, seconds kept), finest first. Each level is
 #: averaged from the one before it as its periods close.
 TIERS = (

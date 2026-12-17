@@ -5,7 +5,7 @@ are those of the GitHub releases.
 
 ## 1.12.0 — 2026-12-17
 
-- Server load history reaches back three months. The last six hours keep every 10-second sample as before; older load is kept as averages that grow coarser with age (1 minute up to a day, 5 minutes up to a week, 30 minutes up to 30 days, 2 hours up to three months), with queue counts at their peak so a short burst of jobs still shows. A full history is about 8,000 rows, 2 to 4 MiB of memory. It is still kept in memory only, so a restart begins it again.
+- Server load history reaches back three months. The last hour keeps every 10-second sample; older load is kept as averages that grow coarser with age (1 minute up to a day, 5 minutes up to a week, 30 minutes up to 30 days, 2 hours up to three months), with queue counts at their peak so a short burst of jobs still shows. The 6-hour view is now drawn from minute averages. A full history is about 6,300 rows, 1.4 to 3.2 MiB of memory. It is still kept in memory only, so a restart begins it again.
 - Dashboard: the span buttons run from 5 minutes to 24 hours, and a list at their right end offers 7 days, 30 days and 3 months. The lines open on 5 minutes and, until a span is chosen, widen with the time the window has been open, up to 24 hours. A chosen span is kept. Lines through the averaged stretches break only where the server was not running, and a window left open thins the samples it collects the same way.
 
 ## 1.11.0 — 2026-12-17

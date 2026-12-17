@@ -119,8 +119,8 @@ def test_thin_reduces_collected_samples_to_the_server_bands():
     now = 1_000_000.0
     rows = [(now - age, 1, 0, 10.0, 10.0, 0.0, 0.0, None, None) for age in range(86400, -1, -10)]
     thinned = thin(rows, now)
-    old = [row[0] for row in thinned if now - 86400 < row[0] < now - 6 * 3600]
-    # The minute cut by the six-hour edge is the only short one.
+    old = [row[0] for row in thinned if now - 86400 < row[0] < now - 3600]
+    # The minute cut by the one-hour edge is the only short one.
     assert all(b - a == 60 for a, b in zip(old[:-1], old[1:-1]))
     assert len(thinned) < len(rows) / 2
     assert thin(thinned, now) == thinned, "Thinning twice changes nothing"
