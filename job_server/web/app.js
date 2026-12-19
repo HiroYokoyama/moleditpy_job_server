@@ -296,7 +296,7 @@ function saveSession() {
 function clearSession() {
   try {sessionStorage.removeItem(SESSION_KEY);} catch {}
   state.generation++;state.detailRequest++;state.accountsRequest++;state.accountRequest++;state.activityRequest++;state.browseRequest++;
-  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,reservationEdited:false,jobs:null});$('#job-note').value='';$('#note-status').textContent='';
+  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,reservationEdited:false,dependencyEdited:false,jobs:null});$('#job-note').value='';$('#note-status').textContent='';
   $('#signin').hidden=false;$('#user-chip').hidden=true;$('#signout').hidden=true;$('#accounts-nav').hidden=true;$('#account-nav').hidden=true;$('#pause').hidden=true;
   if($('#reset-dialog').open)$('#reset-dialog').close();clearPasswordForms();
   for(const id of ['jobs-body','queue-body','users-body','devices-body','result-files','my-devices-body','browser-body','activity-body'])clearList($('#'+id));
@@ -774,6 +774,9 @@ async function detail(id,reset=true,{record=true}={}){
   // Like the priority: a note being typed is not replaced by the periodic refresh.
   if(reset){state.noteEdited=false;$('#note-status').textContent='';}
   if(!state.noteEdited&&document.activeElement!==$('#job-note'))$('#job-note').value=job.spec.note||'';
+  $('#dependency-controls').hidden=job.state!=='PENDING';
+  if(reset)state.dependencyEdited=false;
+  if(!state.dependencyEdited&&![$('#job-after'),$('#job-chain-any')].includes(document.activeElement)){$('#job-after').value=job.spec.after_job||'';$('#job-chain-any').checked=Boolean(job.spec.chain_any);}
   $('#force-job').textContent=job.force_run?'Cancel force request':'Force run…';
   $('#force-job').disabled=$('#set-priority').disabled=state.queueBusy;
   setText($('#detail-name'),job.spec.name+' · '+job.display_state+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):''));setText($('#detail-id'),id);
@@ -798,6 +801,19 @@ async function detail(id,reset=true,{record=true}={}){
   renderList($('#result-files'),[id,files],()=>files.map(entry=>{const row=document.createElement('li');const name=document.createElement('span');name.textContent=entry.path;const size=document.createElement('small');size.textContent=entry.size.toLocaleString()+' bytes';name.append(size);row.append(name);button(row,'Download',()=>download(id,entry));return row;}));
 }
 $('#job-note').addEventListener('input',()=>{state.noteEdited=true;$('#note-status').textContent='Not saved';});
+$('#job-after').addEventListener('input',()=>{state.dependencyEdited=true;});
+$('#job-chain-any').addEventListener('change',()=>{state.dependencyEdited=true;});
+$('#set-dependency').addEventListener('click',()=>safe(async()=>{
+  const job=state.jobInfo,id=state.job;
+  if(!job||job.id!==id||job.state!=='PENDING')return;
+  const after_job=($('#job-after').value||'').trim()||null;
+  const chain_any=after_job?Boolean($('#job-chain-any').checked):false;
+  $('#set-dependency').disabled=true;
+  try {await api('POST','/jobs/'+encodeURIComponent(id)+'/dependency',{after_job,chain_any});} finally {$('#set-dependency').disabled=false;}
+  state.dependencyEdited=false;
+  message(after_job?'Dependency updated.':'Dependency cleared.');
+  if(state.job===id)await detail(id,false);
+}));
 $('#save-note').addEventListener('click',()=>safe(async()=>{
   const id=state.job,note=$('#job-note').value;
   state.noteEdited=false;

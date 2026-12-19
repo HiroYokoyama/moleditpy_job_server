@@ -712,7 +712,33 @@ async function backgroundColorPicker() {
   assert.equal(app.rootStyle.has('--bg'),false);
 }
 
-const cases={backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+async function dependencyFromTheWeb() {
+  const sent=[];
+  let current={...job(JOB_B),state:'PENDING',display_state:'PENDING',spec:{...job(JOB_B).spec,after_job:JOB_A,chain_any:false}};
+  const app=await application(async(url,options)=>{
+    if(url==='/api/v1/jobs/'+JOB_B+'/dependency'&&options.method==='POST'){
+      const body=JSON.parse(options.body);sent.push(body);
+      current={...current,display_state:body.after_job?'PENDING':'QUEUED',spec:{...current.spec,after_job:body.after_job,chain_any:body.chain_any}};
+      return response(current);
+    }
+    if(url==='/api/v1/jobs/'+JOB_B)return response(current);
+    if(url.includes('/log?'))return response({text:'',next_offset:0});
+    if(url.startsWith('/api/v1/jobs/'+JOB_B+'/browse'))return response({path:'',entries:[]});
+    return response({});
+  });
+  signedIn(app);
+  await app.call('detail')(JOB_B);
+  assert.equal(app.get('#dependency-controls').hidden,false);
+  assert.equal(app.get('#job-after').value,JOB_A);
+  assert.equal(app.get('#job-chain-any').checked,false);
+  app.get('#job-after').value='';
+  app.get('#set-dependency').listeners.click();
+  await new Promise(done=>setImmediate(done));await new Promise(done=>setImmediate(done));
+  assert.deepEqual(sent,[{after_job:null,chain_any:false}]);
+  assert.equal(app.get('#job-after').value,'');
+}
+
+const cases={dependencyFromTheWeb,backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){
