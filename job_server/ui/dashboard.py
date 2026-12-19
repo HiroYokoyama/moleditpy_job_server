@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QGridLayout,
     QMenu,
@@ -60,7 +61,14 @@ from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
 from ..gpus import count as pc_gpus
-from ..settings import Settings, pc_description, pc_resources, pc_size_label
+from ..settings import (
+    Settings,
+    normalize_theme_color,
+    pc_description,
+    pc_resources,
+    pc_size_label,
+)
+from .theme import build_palette, build_stylesheet, derive_background_tokens
 
 
 #: Seconds a worker call may run before the window gives up on it. Its requests
@@ -368,6 +376,9 @@ class Dashboard(QDialog):
         self.me = None
         self.own_device = None
         self.job_page = 0
+        self._initial_palette = self.palette()
+        self._theme_color = self.settings.theme_color
+        self._theme_tokens = None
         layout = QVBoxLayout(self)
         self.menu_bar = QMenuBar(self)
         layout.setMenuBar(self.menu_bar)
@@ -388,6 +399,7 @@ class Dashboard(QDialog):
         self._users()
         self._activity()
         self._settings()
+        self._apply_theme(self._theme_color)
         self.tabs.currentChanged.connect(lambda _: self._refresh_activity())
         self.timer = QTimer(self)
         self.timer.setInterval(3000)
@@ -426,6 +438,11 @@ class Dashboard(QDialog):
         self.fullscreen_action = action(view, "Full screen", self.toggle_fullscreen)
         self.fullscreen_action.setCheckable(True)
         self.fullscreen_action.setShortcut("F11")
+        view.addSeparator()
+        self.theme_color_action = action(view, "Background color...", self.choose_theme_color)
+        self.reset_theme_color_action = action(
+            view, "Reset background color", self.reset_theme_color
+        )
         account = self.menu_bar.addMenu("Account")
         self.sign_in_action = action(account, "Sign in / register device...", self.sign_in)
         self.change_password_action = action(account, "Change my password...", self.change_password)
@@ -459,6 +476,9 @@ class Dashboard(QDialog):
         self.resources_action = action(
             queue, "Change reserved cores and memory...", self.change_resources
         )
+        self.dependency_action = action(
+            queue, "Change dependency (after job)...", self.change_dependency
+        )
         self.hold_action = action(queue, "Hold (keep from starting)", lambda: self.hold(True))
         self.release_action = action(queue, "Release hold", lambda: self.hold(False))
         self.force_action = action(
@@ -484,6 +504,103 @@ class Dashboard(QDialog):
         else:
             self.showFullScreen()
         self.fullscreen_action.setChecked(self.isFullScreen())
+
+    def _apply_theme(self, color):
+        """Apply *color* (#RRGGBB) as the dashboard background, or restore default on ``""``."""
+        color = normalize_theme_color(color or "")
+        if color:
+            tokens = derive_background_tokens(color)
+            self._theme_tokens = tokens
+            self.setPalette(build_palette(tokens, self._initial_palette))
+            self.setStyleSheet(build_stylesheet(tokens))
+            veil = QColor(str(tokens["card"]))
+            swatch_color = color
+            swatch_border = str(tokens["border"])
+        else:
+            self._theme_tokens = None
+            self.setStyleSheet("")
+            self.setPalette(self._initial_palette)
+            if getattr(self, "status_bar", None) is not None:
+                self.status_bar.setStyleSheet("QStatusBar { border-top: 1px solid palette(mid); }")
+            veil = self._initial_palette.window().color()
+            swatch_color = veil.name()
+            swatch_border = "#8a8a8a"
+        for value in getattr(self, "metric_values", {}).values():
+            value.setStyleSheet(
+                f"background: rgba({veil.red()}, {veil.green()}, {veil.blue()}, 0.78);"
+                " border-radius: 4px; padding: 0 5px 1px 2px;"
+            )
+        for widget in (
+            *getattr(self, "metric_trends", {}).values(),
+            *getattr(self, "metric_bars", {}).values(),
+        ):
+            widget.update()
+        if getattr(self, "reset_theme_color_action", None) is not None:
+            self.reset_theme_color_action.setEnabled(bool(color))
+        if getattr(self, "reset_theme_button", None) is not None:
+            self.reset_theme_button.setEnabled(bool(color))
+        if getattr(self, "theme_color_label", None) is not None:
+            self.theme_color_label.setText(color or "Default")
+        if getattr(self, "theme_swatch", None) is not None:
+            self.theme_swatch.setStyleSheet(
+                f"background-color: {swatch_color}; border: 1px solid {swatch_border};"
+                " border-radius: 4px;"
+            )
+        if getattr(self, "description_label", None) is not None:
+            self._refresh_description_label()
+
+    def _refresh_description_label(self):
+        muted = (
+            str(self._theme_tokens["muted"])
+            if getattr(self, "_theme_tokens", None) is not None
+            else "#6e7681"
+        )
+        label = escape(pc_description(), quote=False)
+        if self.settings.description:
+            note = escape(self.settings.description, quote=False)
+            label += f' <span style="color: {muted};">{note}</span>'
+        self.description_label.setText(label)
+
+    def set_theme_color(self, color):
+        """Set and persist the dashboard background color (or ``""`` for default)."""
+        normalized = normalize_theme_color(color or "")
+        self._theme_color = normalized
+        self._apply_theme(normalized)
+        self.settings = replace(self.settings, theme_color=normalized)
+        if getattr(self, "config", None) is not None and self.config.exists():
+            try:
+                on_disk = Settings.load(self.config)
+                replace(on_disk, theme_color=normalized).save(self.config)
+            except (OSError, ValueError):
+                LOG.warning("Could not persist theme_color to %s", self.config, exc_info=True)
+        if getattr(self, "message", None) is not None:
+            self.message.setText(
+                f"Background color set to {normalized}."
+                if normalized
+                else "Background color reset to default."
+            )
+
+    def choose_theme_color(self):
+        """Open a color picker with live background preview; cancel restores the previous color."""
+        previous = getattr(self, "_theme_color", "")
+        initial = (
+            QColor(previous)
+            if previous
+            else self._initial_palette.window().color()
+        )
+        dialog = QColorDialog(initial, self)
+        dialog.setWindowTitle("Choose background color")
+        dialog.currentColorChanged.connect(
+            lambda current: self._apply_theme(current.name()) if current.isValid() else None
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selectedColor().isValid():
+            self.set_theme_color(dialog.selectedColor().name())
+        else:
+            self._apply_theme(previous)
+
+    def reset_theme_color(self):
+        """Restore the default system background color."""
+        self.set_theme_color("")
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_F11:
@@ -732,11 +849,7 @@ class Dashboard(QDialog):
         self.status_detail.setText(address)
         # Which PC this is, in the owner's words where they gave any: the
         # fixed line naming the PC and its OS, then their note in grey.
-        label = escape(pc_description(), quote=False)
-        if self.settings.description:
-            note = escape(self.settings.description, quote=False)
-            label += f' <span style="color: #6e7681;">{note}</span>'
-        self.description_label.setText(label)
+        self._refresh_description_label()
         self.resources.setText(hint)
         self.status_checked.setText("Checked " + datetime.now().strftime("%H:%M:%S"))
 
@@ -845,6 +958,7 @@ class Dashboard(QDialog):
                 None,
                 self.priority_action,
                 self.resources_action,
+                self.dependency_action,
                 self.hold_action,
                 self.release_action,
                 self.force_action,
@@ -936,6 +1050,20 @@ class Dashboard(QDialog):
         )
         about_help.setWordWrap(True)
         about_form.addRow(about_help)
+        theme_row = QHBoxLayout()
+        self.theme_swatch = QFrame()
+        self.theme_swatch.setFixedSize(22, 22)
+        self.theme_color_label = QLabel(self._theme_color or "Default")
+        self.choose_theme_button = QPushButton("Choose color...")
+        self.choose_theme_button.clicked.connect(self.choose_theme_color)
+        self.reset_theme_button = QPushButton("Reset")
+        self.reset_theme_button.clicked.connect(self.reset_theme_color)
+        theme_row.addWidget(self.theme_swatch)
+        theme_row.addWidget(self.theme_color_label)
+        theme_row.addWidget(self.choose_theme_button)
+        theme_row.addWidget(self.reset_theme_button)
+        theme_row.addStretch(1)
+        about_form.addRow("Background color", theme_row)
         layout.addWidget(about)
 
         network = QGroupBox("Network")
@@ -2094,6 +2222,7 @@ class Dashboard(QDialog):
             candidate = replace(
                 self.settings,
                 description=self.description_edit.text().strip(),
+                theme_color=getattr(self, "_theme_color", self.settings.theme_color),
                 python_executable=self.python_path.text().strip(),
                 job_dir=self.job_dir.text().strip(),
                 finished_dir=self.finished_dir.text().strip(),
@@ -2127,7 +2256,7 @@ class Dashboard(QDialog):
                 from ..tls import retire_ca
 
                 retire_ca(candidate)
-            if candidate != self.settings:
+            if replace(candidate, theme_color="") != replace(self.settings, theme_color=""):
                 self._unapplied = True
             self.settings = candidate
             self.public_urls.setPlainText(
@@ -2997,6 +3126,8 @@ class Dashboard(QDialog):
         self.resources_action.setEnabled(
             pending or record.get("state", record.get("display_state")) == "RUNNING"
         )
+        if getattr(self, "dependency_action", None) is not None:
+            self.dependency_action.setEnabled(pending)
         self.hold_action.setEnabled(pending and not held)
         self.release_action.setEnabled(pending and held)
         self.force_action.setEnabled(pending and not record.get("force_run", False))
@@ -3093,6 +3224,85 @@ class Dashboard(QDialog):
             lambda: self.client.request("POST", f"/admin/jobs/{identifier}/resources", body),
             lambda _: self.refresh(),
             success_message="Reservation changed.",
+        )
+
+    def change_dependency(self):
+        identifier = self.selected(self.jobs)
+        if identifier is None or not self.require_admin_registration():
+            return
+        spec = self.job_records.get(identifier, {}).get("spec") or {}
+        current_after = (spec.get("after_job") or "").strip()
+        current_chain = bool(spec.get("chain_any", False))
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Change dependency (after job)")
+        form = QFormLayout(dialog)
+        hint = QLabel(
+            "Wait for another job to finish before starting. Choose None to clear the "
+            "dependency and let this job queue immediately."
+        )
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        selector = QComboBox()
+        selector.setEditable(True)
+        selector.addItem("(None — start without waiting)", "")
+        others = sorted(
+            (
+                (jid, rec)
+                for jid, rec in self.job_records.items()
+                if jid != identifier
+            ),
+            key=lambda item: (item[1].get("created_at") or 0, item[0]),
+            reverse=True,
+        )
+        selected_index = 0
+        for jid, rec in others:
+            number = rec.get("number")
+            name = (rec.get("spec") or {}).get("name") or jid[:8]
+            state_label = rec.get("display_state") or rec.get("state") or ""
+            prefix = f"#{number} · " if number is not None else ""
+            selector.addItem(f"{prefix}{name} ({state_label}) — {jid}", jid)
+            if jid == current_after:
+                selected_index = selector.count() - 1
+        if current_after and selected_index == 0:
+            selector.setCurrentText(current_after)
+        else:
+            selector.setCurrentIndex(selected_index)
+        form.addRow("After job", selector)
+        chain_any = QCheckBox("Continue even if the earlier job fails")
+        chain_any.setChecked(current_chain if current_after else False)
+
+        def selected_after():
+            idx = selector.currentIndex()
+            if idx >= 0 and selector.currentText() == selector.itemText(idx):
+                return (selector.itemData(idx) or "").strip()
+            return selector.currentText().strip()
+
+        def sync_chain():
+            has_after = bool(selected_after())
+            chain_any.setEnabled(has_after)
+            if not has_after:
+                chain_any.setChecked(False)
+
+        selector.currentTextChanged.connect(lambda _text: sync_chain())
+        sync_chain()
+        form.addRow("", chain_any)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        after_job = selected_after() or None
+        body = {
+            "after_job": after_job,
+            "chain_any": bool(chain_any.isChecked()) if after_job else False,
+        }
+        self.task(
+            lambda: self.client.request("POST", f"/jobs/{identifier}/dependency", body),
+            lambda _: self.refresh(),
+            success_message="Dependency updated." if after_job else "Dependency cleared.",
         )
 
     def edit_note(self):

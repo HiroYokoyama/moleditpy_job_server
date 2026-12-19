@@ -153,3 +153,8 @@ class JobResources(Model):
     #: Absent leaves the GPU count alone, so a client that predates GPUs
     #: does not clear one by editing cores or memory.
     gpus: StrictInt | None = Field(default=None, ge=0, le=64)
+
+
+class DependencyChange(Model):
+    after_job: StrictStr | None = Field(default=None, max_length=64)
+    chain_any: StrictBool = False

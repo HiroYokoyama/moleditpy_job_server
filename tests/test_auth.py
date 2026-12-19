@@ -296,6 +296,8 @@ def test_origin_and_unauthenticated_boundaries(client):
 
     from job_server.settings import pc_description
 
+    # /health reports the server's public identity, description and theme_color
+    # before sign-in so both the desktop dashboard and web login page match.
     assert client.get("/api/v1/health").json() == {
         "status": "ok",
         "api_version": "1",
@@ -303,6 +305,7 @@ def test_origin_and_unauthenticated_boundaries(client):
         "hostname": gethostname(),
         "label": pc_description(),
         "description": "",
+        "theme_color": "",
     }
     assert (
         client.get("/api/v1/health", headers={"Origin": "https://example.org"}).status_code == 403

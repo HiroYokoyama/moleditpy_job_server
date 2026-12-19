@@ -1,6 +1,6 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null};
+const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null, serverBg:''};
 const encoder = new TextEncoder();
 async function digest(value) {
   if(globalThis.crypto?.subtle)return [...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -237,6 +237,54 @@ function showPc(health) {
   $('#login-pc-label').textContent=health.label||'';
   $('#login-pc-description').textContent=health.description||'';
   $('#login-pc').hidden=!health.hostname;
+  state.serverBg=normalizeHexColor(health.theme_color||'');
+  applyBackground();
+}
+const BG_VARS=['--bg','--surface','--surface-alt','--surface-hover','--input-bg','--ink','--ink-soft','--btn-ink','--btn-line','--line','--line-soft','--muted','--subtle','--dial-track','--stroke','--code-bg','--mine-bg','--pc-login-bg'];
+function normalizeHexColor(value) {
+  if(typeof value!=='string')return '';
+  const trimmed=value.trim();
+  if(/^#[0-9a-f]{6}$/i.test(trimmed))return trimmed.toLowerCase();
+  if(/^#[0-9a-f]{3}$/i.test(trimmed))return '#'+trimmed.slice(1).toLowerCase().replace(/./g,c=>c+c);
+  return '';
+}
+function hexRgb(hex) { return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]; }
+function mixHex(a,b,w) {
+  const [r1,g1,b1]=hexRgb(a),[r2,g2,b2]=hexRgb(b);
+  return '#'+[r1*(1-w)+r2*w,g1*(1-w)+g2*w,b1*(1-w)+b2*w].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+}
+function luminance(hex) {
+  const [r,g,b]=hexRgb(hex).map(v=>{const s=v/255;return s<=0.04045?s/12.92:Math.pow((s+0.055)/1.055,2.4);});
+  return 0.2126*r+0.7152*g+0.0722*b;
+}
+function contrast(a,b) { const l1=luminance(a),l2=luminance(b); return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05); }
+function deriveBackgroundVars(color) {
+  const lum=luminance(color);
+  const darkInk=lum>=0.26?'#121820':'#000000',lightInk=lum<=0.10?'#f4f7fb':'#ffffff';
+  const dark=contrast(color,lightInk)>contrast(color,darkInk);
+  const ink=dark?lightInk:darkInk;
+  if(dark){
+    const target=lum<=0.08?'#ffffff':'#000000';
+    const surface=mixHex(color,target,lum<=0.08?0.07:0.14);
+    const surfaceAlt=mixHex(color,target,lum<=0.08?0.11:0.20);
+    const surfaceHover=mixHex(color,target,lum<=0.08?0.16:0.25);
+    const inputBg=mixHex(color,target,lum<=0.08?0.12:0.22);
+    const line=mixHex(ink,color,0.72),lineSoft=mixHex(ink,color,0.82);
+    return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.18),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.30),'--subtle':mixHex(ink,color,0.38),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+  }
+  const surface=mixHex(color,'#ffffff',0.55),surfaceAlt=mixHex(color,'#ffffff',0.42),surfaceHover=mixHex(color,'#ffffff',0.72),inputBg=mixHex(color,'#ffffff',0.78);
+  const line=mixHex(ink,color,0.74),lineSoft=mixHex(ink,color,0.84);
+  return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.22),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.38),'--subtle':mixHex(ink,color,0.44),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+}
+function applyBackground() {
+  const effective=state.serverBg||'';
+  const root=document.documentElement?.style;
+  if(!root)return;
+  if(effective){
+    for(const [name,value] of Object.entries(deriveBackgroundVars(effective)))root.setProperty(name,value);
+  }else{
+    for(const name of BG_VARS)root.removeProperty(name);
+  }
 }
 function requireSession(generation) {
   if(generation!==state.generation){const error=new Error('Session changed');error.staleSession=true;throw error;}
@@ -248,7 +296,7 @@ function saveSession() {
 function clearSession() {
   try {sessionStorage.removeItem(SESSION_KEY);} catch {}
   state.generation++;state.detailRequest++;state.accountsRequest++;state.accountRequest++;state.activityRequest++;state.browseRequest++;
-  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,reservationEdited:false,jobs:null});$('#job-note').value='';$('#note-status').textContent='';
+  Object.assign(state,{token:null,expires:0,authenticated:0,me:null,capabilities:null,job:null,jobInfo:null,queueBusy:false,offset:0,page:0,paused:false,refreshPending:false,browsePath:'',resetUser:null,names:null,ownerUsers:null,priorityEdited:false,noteEdited:false,reservationEdited:false,dependencyEdited:false,jobs:null});$('#job-note').value='';$('#note-status').textContent='';
   $('#signin').hidden=false;$('#user-chip').hidden=true;$('#signout').hidden=true;$('#accounts-nav').hidden=true;$('#account-nav').hidden=true;$('#pause').hidden=true;
   if($('#reset-dialog').open)$('#reset-dialog').close();clearPasswordForms();
   for(const id of ['jobs-body','queue-body','users-body','devices-body','result-files','my-devices-body','browser-body','activity-body'])clearList($('#'+id));
@@ -726,6 +774,9 @@ async function detail(id,reset=true,{record=true}={}){
   // Like the priority: a note being typed is not replaced by the periodic refresh.
   if(reset){state.noteEdited=false;$('#note-status').textContent='';}
   if(!state.noteEdited&&document.activeElement!==$('#job-note'))$('#job-note').value=job.spec.note||'';
+  $('#dependency-controls').hidden=job.state!=='PENDING';
+  if(reset)state.dependencyEdited=false;
+  if(!state.dependencyEdited&&![$('#job-after'),$('#job-chain-any')].includes(document.activeElement)){$('#job-after').value=job.spec.after_job||'';$('#job-chain-any').checked=Boolean(job.spec.chain_any);}
   $('#force-job').textContent=job.force_run?'Cancel force request':'Force run…';
   $('#force-job').disabled=$('#set-priority').disabled=state.queueBusy;
   setText($('#detail-name'),job.spec.name+' · '+job.display_state+(typeof job.queue_ahead==='number'?' · '+ahead(job.queue_ahead):''));setText($('#detail-id'),id);
@@ -750,6 +801,19 @@ async function detail(id,reset=true,{record=true}={}){
   renderList($('#result-files'),[id,files],()=>files.map(entry=>{const row=document.createElement('li');const name=document.createElement('span');name.textContent=entry.path;const size=document.createElement('small');size.textContent=entry.size.toLocaleString()+' bytes';name.append(size);row.append(name);button(row,'Download',()=>download(id,entry));return row;}));
 }
 $('#job-note').addEventListener('input',()=>{state.noteEdited=true;$('#note-status').textContent='Not saved';});
+$('#job-after').addEventListener('input',()=>{state.dependencyEdited=true;});
+$('#job-chain-any').addEventListener('change',()=>{state.dependencyEdited=true;});
+$('#set-dependency').addEventListener('click',()=>safe(async()=>{
+  const job=state.jobInfo,id=state.job;
+  if(!job||job.id!==id||job.state!=='PENDING')return;
+  const after_job=($('#job-after').value||'').trim()||null;
+  const chain_any=after_job?Boolean($('#job-chain-any').checked):false;
+  $('#set-dependency').disabled=true;
+  try {await api('POST','/jobs/'+encodeURIComponent(id)+'/dependency',{after_job,chain_any});} finally {$('#set-dependency').disabled=false;}
+  state.dependencyEdited=false;
+  message(after_job?'Dependency updated.':'Dependency cleared.');
+  if(state.job===id)await detail(id,false);
+}));
 $('#save-note').addEventListener('click',()=>safe(async()=>{
   const id=state.job,note=$('#job-note').value;
   state.noteEdited=false;

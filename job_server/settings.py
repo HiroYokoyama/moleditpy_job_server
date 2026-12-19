@@ -2,11 +2,29 @@ import json
 import logging
 import os
 import platform
+import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from socket import gethostname
 
 from .files import atomic_write
+
+_HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def normalize_theme_color(value):
+    """Return *value* as lowercase ``#rrggbb``, or ``""`` when unset."""
+    if not isinstance(value, str):
+        raise ValueError("theme_color must be a #RRGGBB color or empty")
+    stripped = value.strip()
+    if not stripped:
+        return ""
+    if not _HEX_COLOR.fullmatch(stripped):
+        raise ValueError("theme_color must be a #RRGGBB color or empty")
+    digits = stripped[1:].lower()
+    if len(digits) == 3:
+        digits = "".join(ch * 2 for ch in digits)
+    return f"#{digits}"
 
 
 def pc_description():
@@ -131,6 +149,9 @@ class Settings:
     #: answered before sign-in, so anyone who can reach the server can
     #: read the note.
     description: str = ""
+    #: Optional #rrggbb theme colour for the GUI dashboard and web UI;
+    #: empty uses the default system/light palette.
+    theme_color: str = ""
 
     @property
     def connection_urls(self):
@@ -305,6 +326,7 @@ class Settings:
         self._validate_backup_dir()
         self._validate_job_setup()
         self._validate_description()
+        self.theme_color = normalize_theme_color(self.theme_color)
         if not self.trusted_users_only:
             raise ValueError(
                 "This server supports trusted users only; OS isolation is not implemented"

@@ -3,6 +3,16 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.13.0 — 2026-12-20
+
+- Configurable background color (`theme_color`, optional `#RRGGBB`, default empty). Unset keeps the exact existing appearance in both the desktop dashboard and the web page.
+  - Dashboard: `View` menu (`Background color...` / `Reset background color`) and `Settings -> This PC` include a color picker with live preview (cancel restores the previous color) and a Reset button. Card, input and text colors are derived automatically with WCAG contrast >= 4.5 and scoped strictly to the dashboard window.
+  - Server: `/api/v1/health` reports `theme_color` and reloads changes from `settings.json` on disk without restarting the daemon; `init --theme-color` accepts it during setup.
+  - Web page: follows the server's `theme_color` from `/api/v1/health` via CSS custom properties set through the CSSOM (CSP `style-src 'self'` compliant).
+- Editable `after_job` dependencies after submission. Waiting (`PENDING`) jobs can change or clear their predecessor and `chain_any` flag via `POST /api/v1/jobs/{job_id}/dependency`, with self- and cycle-dependency rejection and owner/admin authorization. `/api/v1/capabilities` advertises `"edit_dependencies"`.
+  - Dashboard: `Change dependency (after job)...` in the Jobs right-click context menu and `Queue` menu.
+  - Web page: `After job` editor panel on waiting job detail pages.
+
 ## 1.12.0 — 2026-12-17
 
 - Server load history reaches back three months. The last hour keeps every 10-second sample; older load is kept as averages that grow coarser with age (2 minutes up to a day, 10 minutes up to a week, 1 hour up to 30 days, 3 hours up to three months), with queue counts at their peak so a short burst of jobs still shows. The 6-hour view is now drawn from 2-minute averages. A full history is about 3,500 rows, under 2 MiB of memory. It is still kept in memory only, so a restart begins it again.
