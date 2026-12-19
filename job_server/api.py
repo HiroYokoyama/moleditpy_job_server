@@ -41,7 +41,7 @@ from .schemas import (
     Token,
     UserCreate,
 )
-from .settings import Settings, pc_description
+from .settings import Settings, normalize_theme_color, pc_description
 
 #: A login name as Serve sends it: printable ASCII (RFC 2047 encodes the rest).
 TAILSCALE_LOGIN = re.compile(r"[!-~]+")
@@ -62,6 +62,29 @@ def create_app(settings=None, dispatch=True):
     # This PC's name and fixed status line, reported with its status.
     hostname = gethostname()
     label = pc_description()
+    config_file = settings.root / "settings.json"
+    theme_cache = [
+        config_file.stat().st_mtime_ns if config_file.is_file() else None,
+        settings.theme_color,
+    ]
+
+    def current_theme_color():
+        """Return the configured theme color, picking up live GUI color edits on disk."""
+        try:
+            mtime = config_file.stat().st_mtime_ns if config_file.is_file() else None
+        except OSError:
+            return settings.theme_color
+        if mtime is None:
+            return settings.theme_color
+        if mtime != theme_cache[0]:
+            try:
+                raw = json.loads(config_file.read_text("utf-8")).get("theme_color", "")
+                settings.theme_color = normalize_theme_color(raw)
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+            theme_cache[0] = mtime
+            theme_cache[1] = settings.theme_color
+        return settings.theme_color
     db = Database(settings.root)
     auth = Auth(db, settings)
     jobs = Jobs(db, settings, auth)
@@ -259,6 +282,7 @@ def create_app(settings=None, dispatch=True):
             # before signing in.
             "label": label,
             "description": settings.description,
+            "theme_color": current_theme_color(),
         }
 
     @app.get(prefix + "/tls/ca")

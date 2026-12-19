@@ -70,6 +70,7 @@ def _init(args):
     cpus, memory_mb = pc_resources()
     settings = Settings(
         description=args.description or "",
+        theme_color=args.theme_color or "",
         cpus=cpus if args.cpus is None else args.cpus,
         memory_mb=memory_mb if args.memory_mb is None else args.memory_mb,
         lan_bind_address=address,
@@ -173,6 +174,10 @@ def main():
                 "--description",
                 help="a note about this PC, shown with the server status after "
                 "the fixed line naming this PC and its OS",
+            )
+            child.add_argument(
+                "--theme-color",
+                help="optional #RRGGBB theme color for the dashboard and web UI",
             )
             child.add_argument("--port", type=int, help="local/LAN HTTP port")
             child.add_argument("--tls-port", type=int, help="local HTTPS port")
