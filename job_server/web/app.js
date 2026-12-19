@@ -1,6 +1,6 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null};
+const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null, serverBg:'', customBg:''};
 const encoder = new TextEncoder();
 async function digest(value) {
   if(globalThis.crypto?.subtle)return [...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -237,7 +237,76 @@ function showPc(health) {
   $('#login-pc-label').textContent=health.label||'';
   $('#login-pc-description').textContent=health.description||'';
   $('#login-pc').hidden=!health.hostname;
+  state.serverBg=normalizeHexColor(health.theme_color||'');
+  applyBackground();
 }
+const BG_KEY='job-server-web-bg';
+const BG_VARS=['--bg','--surface','--surface-alt','--surface-hover','--input-bg','--ink','--ink-soft','--btn-ink','--btn-line','--line','--line-soft','--muted','--subtle','--dial-track','--stroke','--code-bg','--mine-bg','--pc-login-bg'];
+function normalizeHexColor(value) {
+  if(typeof value!=='string')return '';
+  const trimmed=value.trim();
+  if(/^#[0-9a-f]{6}$/i.test(trimmed))return trimmed.toLowerCase();
+  if(/^#[0-9a-f]{3}$/i.test(trimmed))return '#'+trimmed.slice(1).toLowerCase().replace(/./g,c=>c+c);
+  return '';
+}
+function hexRgb(hex) { return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]; }
+function mixHex(a,b,w) {
+  const [r1,g1,b1]=hexRgb(a),[r2,g2,b2]=hexRgb(b);
+  return '#'+[r1*(1-w)+r2*w,g1*(1-w)+g2*w,b1*(1-w)+b2*w].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+}
+function luminance(hex) {
+  const [r,g,b]=hexRgb(hex).map(v=>{const s=v/255;return s<=0.04045?s/12.92:Math.pow((s+0.055)/1.055,2.4);});
+  return 0.2126*r+0.7152*g+0.0722*b;
+}
+function contrast(a,b) { const l1=luminance(a),l2=luminance(b); return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05); }
+function deriveBackgroundVars(color) {
+  const lum=luminance(color);
+  const darkInk=lum>=0.26?'#121820':'#000000',lightInk=lum<=0.10?'#f4f7fb':'#ffffff';
+  const dark=contrast(color,lightInk)>contrast(color,darkInk);
+  const ink=dark?lightInk:darkInk;
+  if(dark){
+    const target=lum<=0.08?'#ffffff':'#000000';
+    const surface=mixHex(color,target,lum<=0.08?0.07:0.14);
+    const surfaceAlt=mixHex(color,target,lum<=0.08?0.11:0.20);
+    const surfaceHover=mixHex(color,target,lum<=0.08?0.16:0.25);
+    const inputBg=mixHex(color,target,lum<=0.08?0.12:0.22);
+    const line=mixHex(ink,color,0.72),lineSoft=mixHex(ink,color,0.82);
+    return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.18),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.30),'--subtle':mixHex(ink,color,0.38),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+  }
+  const surface=mixHex(color,'#ffffff',0.55),surfaceAlt=mixHex(color,'#ffffff',0.42),surfaceHover=mixHex(color,'#ffffff',0.72),inputBg=mixHex(color,'#ffffff',0.78);
+  const line=mixHex(ink,color,0.74),lineSoft=mixHex(ink,color,0.84);
+  return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.22),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.38),'--subtle':mixHex(ink,color,0.44),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+}
+function applyBackground() {
+  const effective=state.customBg||state.serverBg||'';
+  const root=document.documentElement?.style;
+  if(root){
+    if(effective){
+      for(const [name,value] of Object.entries(deriveBackgroundVars(effective)))root.setProperty(name,value);
+    }else{
+      for(const name of BG_VARS)root.removeProperty(name);
+    }
+  }
+  const picker=$('#bg-color'),reset=$('#bg-reset');
+  if(picker)picker.value=effective||'#f4f6f5';
+  if(reset)reset.hidden=!state.customBg;
+}
+function loadCustomBackground() {
+  try { state.customBg=normalizeHexColor(localStorage.getItem(BG_KEY)||''); } catch { state.customBg=''; }
+  applyBackground();
+}
+$('#bg-color')?.addEventListener('input',event=>{
+  const chosen=normalizeHexColor(event.target?.value||'');
+  if(!chosen)return;
+  state.customBg=chosen;
+  try { localStorage.setItem(BG_KEY,chosen); } catch {}
+  applyBackground();
+});
+$('#bg-reset')?.addEventListener('click',()=>{
+  state.customBg='';
+  try { localStorage.removeItem(BG_KEY); } catch {}
+  applyBackground();
+});
 function requireSession(generation) {
   if(generation!==state.generation){const error=new Error('Session changed');error.staleSession=true;throw error;}
 }
@@ -1010,6 +1079,7 @@ async function activity(){
 }
 $('#activity').addEventListener('toggle',()=>{if($('#activity').open)safe(activity);});
 $('#user-form').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;safe(async()=>{await api('POST','/admin/users',{username:form.elements.username.value,password:form.elements.password.value,role:form.elements.role.value});form.reset();await accounts();});});
+loadCustomBackground();
 setSignedIn(false);$('#login-submit').disabled=false;
 safe(restoreSession);setInterval(()=>{if(!document.hidden)safe(refresh);},5000);
 document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)safe(refresh);});

@@ -25,8 +25,8 @@ function element() {
     show(){this.open=true;},showModal(){this.open=true;},close(){this.open=false;},
   };
 }
-async function application(fetch, storage=new Map()) {
-  const elements = new Map(), events={};
+async function application(fetch, storage=new Map(), local=new Map()) {
+  const elements = new Map(), events={}, rootStyle=new Map();
   // The browser's history, enough to follow Back and Forward through hash addresses.
   const location={origin:'http://127.0.0.1:8766',hash:''};
   const history={state:null,entries:[{state:null,hash:''}],index:0,
@@ -45,11 +45,12 @@ async function application(fetch, storage=new Map()) {
     TextEncoder, Uint8Array, ArrayBuffer, Blob, URL, Date, console, AbortController,
     btoa: value=>Buffer.from(value,'binary').toString('base64'),
     crypto:{randomUUID, subtle:{sign:async()=>new Uint8Array(64), digest:webcrypto.subtle.digest.bind(webcrypto.subtle)}},
-    document:{querySelector:get, querySelectorAll:()=>[], createElement:element,body:element(),addEventListener(name,callback){events[name]=callback;}},
+    document:{documentElement:{style:{setProperty:(k,v)=>rootStyle.set(k,String(v)),removeProperty:k=>rootStyle.delete(k),getPropertyValue:k=>rootStyle.get(k)||''}},querySelector:get, querySelectorAll:()=>[], createElement:element,body:element(),addEventListener(name,callback){events[name]=callback;}},
     sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)},
+    localStorage:{getItem:key=>local.get(key)??null,setItem:(key,value)=>local.set(key,String(value)),removeItem:key=>local.delete(key)},
     location, history,
     setInterval(){}, setTimeout(){},clearTimeout(){},addEventListener(name,callback){events[name]=callback;},
-    fetch:async(url, options)=>url==='/api/v1/health' ? response({server_version:'synthetic',hostname:'test-pc',label:"test-pc's job server running on Linux",description:'Shared PC note'}) : fetch(url, options),
+    fetch:async(url, options)=>url==='/api/v1/health' ? response({server_version:'synthetic',hostname:'test-pc',label:"test-pc's job server running on Linux",description:'Shared PC note',theme_color:''}) : fetch(url, options),
   });
   context.window=context;
   const path=require('node:path');
@@ -57,7 +58,7 @@ async function application(fetch, storage=new Map()) {
   vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
   await new Promise(done=>setImmediate(done));
   const state = vm.runInContext('state', context);
-  return {context, state, get, events, storage, call:name=>vm.runInContext(name, context)};
+  return {context, state, get, events, storage, local, rootStyle, call:name=>vm.runInContext(name, context)};
 }
 function signedIn(app) {
   app.state.me={role:'user',username:'alice',user_id:'alice'};
@@ -696,7 +697,31 @@ async function finishedFilesReadOnce() {
   assert.equal(listed,3,'Opening the job again reads it again');
 }
 
-const cases={finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+async function backgroundColorPicker() {
+  const local=new Map();
+  const app=await application(async()=>response({}),new Map(),local);
+  assert.equal(app.rootStyle.has('--bg'),false,'Default background leaves :root defaults untouched');
+  assert.equal(app.get('#bg-reset').hidden,true);
+  // Picking a dark background applies CSS custom properties and saves to localStorage.
+  app.get('#bg-color').listeners.input({target:{value:'#162336'}});
+  assert.equal(app.rootStyle.get('--bg'),'#162336');
+  assert.equal(app.rootStyle.get('--ink'),'#f4f7fb');
+  assert.equal(app.get('#bg-reset').hidden,false);
+  assert.equal(local.get('job-server-web-bg'),'#162336');
+  // Server theme_color is used as fallback once the browser override is reset.
+  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#dceefb'});
+  assert.equal(app.rootStyle.get('--bg'),'#162336','Browser override takes precedence over server theme_color');
+  app.get('#bg-reset').listeners.click();
+  assert.equal(local.has('job-server-web-bg'),false);
+  assert.equal(app.get('#bg-reset').hidden,true);
+  assert.equal(app.rootStyle.get('--bg'),'#dceefb','Reset falls back to server theme_color');
+  assert.equal(app.rootStyle.get('--ink'),'#121820');
+  // Clearing server theme_color restores default :root variables.
+  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:''});
+  assert.equal(app.rootStyle.has('--bg'),false);
+}
+
+const cases={backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){
