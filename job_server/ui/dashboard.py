@@ -476,6 +476,9 @@ class Dashboard(QDialog):
         self.resources_action = action(
             queue, "Change reserved cores and memory...", self.change_resources
         )
+        self.dependency_action = action(
+            queue, "Change dependency (after job)...", self.change_dependency
+        )
         self.hold_action = action(queue, "Hold (keep from starting)", lambda: self.hold(True))
         self.release_action = action(queue, "Release hold", lambda: self.hold(False))
         self.force_action = action(
@@ -955,6 +958,7 @@ class Dashboard(QDialog):
                 None,
                 self.priority_action,
                 self.resources_action,
+                self.dependency_action,
                 self.hold_action,
                 self.release_action,
                 self.force_action,
@@ -3122,6 +3126,8 @@ class Dashboard(QDialog):
         self.resources_action.setEnabled(
             pending or record.get("state", record.get("display_state")) == "RUNNING"
         )
+        if getattr(self, "dependency_action", None) is not None:
+            self.dependency_action.setEnabled(pending)
         self.hold_action.setEnabled(pending and not held)
         self.release_action.setEnabled(pending and held)
         self.force_action.setEnabled(pending and not record.get("force_run", False))
@@ -3218,6 +3224,85 @@ class Dashboard(QDialog):
             lambda: self.client.request("POST", f"/admin/jobs/{identifier}/resources", body),
             lambda _: self.refresh(),
             success_message="Reservation changed.",
+        )
+
+    def change_dependency(self):
+        identifier = self.selected(self.jobs)
+        if identifier is None or not self.require_admin_registration():
+            return
+        spec = self.job_records.get(identifier, {}).get("spec") or {}
+        current_after = (spec.get("after_job") or "").strip()
+        current_chain = bool(spec.get("chain_any", False))
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Change dependency (after job)")
+        form = QFormLayout(dialog)
+        hint = QLabel(
+            "Wait for another job to finish before starting. Choose None to clear the "
+            "dependency and let this job queue immediately."
+        )
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        selector = QComboBox()
+        selector.setEditable(True)
+        selector.addItem("(None — start without waiting)", "")
+        others = sorted(
+            (
+                (jid, rec)
+                for jid, rec in self.job_records.items()
+                if jid != identifier
+            ),
+            key=lambda item: (item[1].get("created_at") or 0, item[0]),
+            reverse=True,
+        )
+        selected_index = 0
+        for jid, rec in others:
+            number = rec.get("number")
+            name = (rec.get("spec") or {}).get("name") or jid[:8]
+            state_label = rec.get("display_state") or rec.get("state") or ""
+            prefix = f"#{number} · " if number is not None else ""
+            selector.addItem(f"{prefix}{name} ({state_label}) — {jid}", jid)
+            if jid == current_after:
+                selected_index = selector.count() - 1
+        if current_after and selected_index == 0:
+            selector.setCurrentText(current_after)
+        else:
+            selector.setCurrentIndex(selected_index)
+        form.addRow("After job", selector)
+        chain_any = QCheckBox("Continue even if the earlier job fails")
+        chain_any.setChecked(current_chain if current_after else False)
+
+        def selected_after():
+            idx = selector.currentIndex()
+            if idx >= 0 and selector.currentText() == selector.itemText(idx):
+                return (selector.itemData(idx) or "").strip()
+            return selector.currentText().strip()
+
+        def sync_chain():
+            has_after = bool(selected_after())
+            chain_any.setEnabled(has_after)
+            if not has_after:
+                chain_any.setChecked(False)
+
+        selector.currentTextChanged.connect(lambda _text: sync_chain())
+        sync_chain()
+        form.addRow("", chain_any)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        after_job = selected_after() or None
+        body = {
+            "after_job": after_job,
+            "chain_any": bool(chain_any.isChecked()) if after_job else False,
+        }
+        self.task(
+            lambda: self.client.request("POST", f"/jobs/{identifier}/dependency", body),
+            lambda _: self.refresh(),
+            success_message="Dependency updated." if after_job else "Dependency cleared.",
         )
 
     def edit_note(self):
