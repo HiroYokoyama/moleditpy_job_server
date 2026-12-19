@@ -25,6 +25,7 @@ from .jobs import Jobs
 from .scheduler import Scheduler, host_usage
 from .schemas import (
     Challenge,
+    DependencyChange,
     Enrollment,
     ForceRun,
     Hold,
@@ -318,6 +319,7 @@ def create_app(settings=None, dispatch=True):
                 "range_download",
                 "ed25519",
                 "dependencies",
+                "edit_dependencies",
                 "queue_priority",
                 "force_run",
                 "hold",
@@ -533,6 +535,62 @@ def create_app(settings=None, dispatch=True):
             spec["note"] = body.note
             c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
             db.event(c, "job_note_changed", p["user_id"], job_id, previous=previous, note=body.note)
+        return jobs.public(jobs.authorize(job_id, p))
+
+    @app.post(prefix + "/jobs/{job_id}/dependency")
+    def set_dependency(job_id: str, body: DependencyChange, p=Depends(principal)):
+        """Set, change or clear a waiting job's predecessor (after_job) and chain_any."""
+        with db.transaction() as c:
+            p = auth.current(p)
+            job = jobs.authorize(job_id, p)
+            if job["state"] != "PENDING":
+                reject(
+                    409,
+                    "job_not_pending",
+                    "Only a waiting job can change its dependency",
+                )
+            after_job = (body.after_job or "").strip() or None
+            chain_any = bool(body.chain_any) if after_job else False
+            if after_job is not None:
+                if after_job == job_id:
+                    reject(422, "dependency_cycle", "A job cannot wait for itself")
+                predecessor = c.execute(
+                    "SELECT id,owner_id,spec FROM jobs WHERE id=?", (after_job,)
+                ).fetchone()
+                if not predecessor or (
+                    p["role"] != "admin" and predecessor["owner_id"] != p["user_id"]
+                ):
+                    reject(404, "dependency_missing", "Dependency not found")
+                seen = {job_id, after_job}
+                next_id = json.loads(predecessor["spec"]).get("after_job")
+                while next_id:
+                    if next_id in seen:
+                        reject(
+                            422,
+                            "dependency_cycle",
+                            "A job cannot form a dependency cycle",
+                        )
+                    seen.add(next_id)
+                    row = c.execute("SELECT spec FROM jobs WHERE id=?", (next_id,)).fetchone()
+                    if not row:
+                        break
+                    next_id = json.loads(row["spec"]).get("after_job")
+            spec = json.loads(job["spec"])
+            previous_after = spec.get("after_job")
+            previous_chain = bool(spec.get("chain_any", False))
+            spec["after_job"] = after_job
+            spec["chain_any"] = chain_any
+            c.execute("UPDATE jobs SET spec=? WHERE id=?", (json.dumps(spec), job_id))
+            db.event(
+                c,
+                "job_dependency_changed",
+                p["user_id"],
+                job_id,
+                previous_after_job=previous_after,
+                previous_chain_any=previous_chain,
+                after_job=after_job,
+                chain_any=chain_any,
+            )
         return jobs.public(jobs.authorize(job_id, p))
 
     @app.post(prefix + "/jobs/{job_id}/cancel", status_code=202)
