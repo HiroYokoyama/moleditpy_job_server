@@ -698,23 +698,14 @@ async function finishedFilesReadOnce() {
 }
 
 async function backgroundColorPicker() {
-  const local=new Map();
-  const app=await application(async()=>response({}),new Map(),local);
+  const app=await application(async()=>response({}));
   assert.equal(app.rootStyle.has('--bg'),false,'Default background leaves :root defaults untouched');
-  assert.equal(app.get('#bg-reset').hidden,true);
-  // Picking a dark background applies CSS custom properties and saves to localStorage.
-  app.get('#bg-color').listeners.input({target:{value:'#162336'}});
+  // Web UI follows the server's /health theme_color for dark and light backgrounds.
+  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#162336'});
   assert.equal(app.rootStyle.get('--bg'),'#162336');
   assert.equal(app.rootStyle.get('--ink'),'#f4f7fb');
-  assert.equal(app.get('#bg-reset').hidden,false);
-  assert.equal(local.get('job-server-web-bg'),'#162336');
-  // Server theme_color is used as fallback once the browser override is reset.
   app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#dceefb'});
-  assert.equal(app.rootStyle.get('--bg'),'#162336','Browser override takes precedence over server theme_color');
-  app.get('#bg-reset').listeners.click();
-  assert.equal(local.has('job-server-web-bg'),false);
-  assert.equal(app.get('#bg-reset').hidden,true);
-  assert.equal(app.rootStyle.get('--bg'),'#dceefb','Reset falls back to server theme_color');
+  assert.equal(app.rootStyle.get('--bg'),'#dceefb');
   assert.equal(app.rootStyle.get('--ink'),'#121820');
   // Clearing server theme_color restores default :root variables.
   app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:''});

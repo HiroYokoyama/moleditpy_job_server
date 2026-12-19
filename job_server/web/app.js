@@ -1,6 +1,6 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null, serverBg:'', customBg:''};
+const state = {sort:['number',-1], jobs:null, token:null, expires:0, authenticated:0,  me:null, capabilities:null, paused:false, job:null, jobInfo:null, queueBusy:false, offset:0, page:0, busy:false, refreshPending:false, generation:0, busyGeneration:-1, detailRequest:0, accountsRequest:0, accountRequest:0, activityRequest:0, browseRequest:0, browsePath:'', resetUser:null, names:null, serverBg:''};
 const encoder = new TextEncoder();
 async function digest(value) {
   if(globalThis.crypto?.subtle)return [...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -240,7 +240,6 @@ function showPc(health) {
   state.serverBg=normalizeHexColor(health.theme_color||'');
   applyBackground();
 }
-const BG_KEY='job-server-web-bg';
 const BG_VARS=['--bg','--surface','--surface-alt','--surface-hover','--input-bg','--ink','--ink-soft','--btn-ink','--btn-line','--line','--line-soft','--muted','--subtle','--dial-track','--stroke','--code-bg','--mine-bg','--pc-login-bg'];
 function normalizeHexColor(value) {
   if(typeof value!=='string')return '';
@@ -278,35 +277,15 @@ function deriveBackgroundVars(color) {
   return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.22),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.38),'--subtle':mixHex(ink,color,0.44),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
 }
 function applyBackground() {
-  const effective=state.customBg||state.serverBg||'';
+  const effective=state.serverBg||'';
   const root=document.documentElement?.style;
-  if(root){
-    if(effective){
-      for(const [name,value] of Object.entries(deriveBackgroundVars(effective)))root.setProperty(name,value);
-    }else{
-      for(const name of BG_VARS)root.removeProperty(name);
-    }
+  if(!root)return;
+  if(effective){
+    for(const [name,value] of Object.entries(deriveBackgroundVars(effective)))root.setProperty(name,value);
+  }else{
+    for(const name of BG_VARS)root.removeProperty(name);
   }
-  const picker=$('#bg-color'),reset=$('#bg-reset');
-  if(picker)picker.value=effective||'#f4f6f5';
-  if(reset)reset.hidden=!state.customBg;
 }
-function loadCustomBackground() {
-  try { state.customBg=normalizeHexColor(localStorage.getItem(BG_KEY)||''); } catch { state.customBg=''; }
-  applyBackground();
-}
-$('#bg-color')?.addEventListener('input',event=>{
-  const chosen=normalizeHexColor(event.target?.value||'');
-  if(!chosen)return;
-  state.customBg=chosen;
-  try { localStorage.setItem(BG_KEY,chosen); } catch {}
-  applyBackground();
-});
-$('#bg-reset')?.addEventListener('click',()=>{
-  state.customBg='';
-  try { localStorage.removeItem(BG_KEY); } catch {}
-  applyBackground();
-});
 function requireSession(generation) {
   if(generation!==state.generation){const error=new Error('Session changed');error.staleSession=true;throw error;}
 }
@@ -1079,7 +1058,6 @@ async function activity(){
 }
 $('#activity').addEventListener('toggle',()=>{if($('#activity').open)safe(activity);});
 $('#user-form').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;safe(async()=>{await api('POST','/admin/users',{username:form.elements.username.value,password:form.elements.password.value,role:form.elements.role.value});form.reset();await accounts();});});
-loadCustomBackground();
 setSignedIn(false);$('#login-submit').disabled=false;
 safe(restoreSession);setInterval(()=>{if(!document.hidden)safe(refresh);},5000);
 document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)safe(refresh);});
