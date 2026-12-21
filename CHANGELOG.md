@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.13.1 — 2026-12-21
+
+- Web page: scoped the server's `theme_color` setting strictly to the left navigation sidebar (with automatic dark/light contrast for sidebar text, hover states and borders, plus a subtle accent on the login PC card), leaving the main workspace unaffected.
+- Web page: added Dark mode support for the main workspace with an `Auto` / `Light` / `Dark` toggle in the header (`Auto` follows the OS `prefers-color-scheme`, and manual choices persist in `localStorage`).
+
 ## 1.13.0 — 2026-12-20
 
 - Configurable background color (`theme_color`, optional `#RRGGBB`, default empty). Unset keeps the exact existing appearance in both the desktop dashboard and the web page.

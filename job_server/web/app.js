@@ -238,9 +238,9 @@ function showPc(health) {
   $('#login-pc-description').textContent=health.description||'';
   $('#login-pc').hidden=!health.hostname;
   state.serverBg=normalizeHexColor(health.theme_color||'');
-  applyBackground();
+  applySidebarTheme();
 }
-const BG_VARS=['--bg','--surface','--surface-alt','--surface-hover','--input-bg','--ink','--ink-soft','--btn-ink','--btn-line','--line','--line-soft','--muted','--subtle','--dial-track','--stroke','--code-bg','--mine-bg','--pc-login-bg'];
+const SIDEBAR_VARS=['--nav','--nav-ink','--nav-brand','--nav-brand-sub','--nav-caption','--nav-link','--nav-active-bg','--nav-active-ink','--nav-border','--nav-preview','--nav-muted'];
 function normalizeHexColor(value) {
   if(typeof value!=='string')return '';
   const trimmed=value.trim();
@@ -258,33 +258,52 @@ function luminance(hex) {
   return 0.2126*r+0.7152*g+0.0722*b;
 }
 function contrast(a,b) { const l1=luminance(a),l2=luminance(b); return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05); }
-function deriveBackgroundVars(color) {
+function deriveSidebarVars(color) {
   const lum=luminance(color);
   const darkInk=lum>=0.26?'#121820':'#000000',lightInk=lum<=0.10?'#f4f7fb':'#ffffff';
   const dark=contrast(color,lightInk)>contrast(color,darkInk);
-  const ink=dark?lightInk:darkInk;
+  const brand=dark?lightInk:darkInk;
   if(dark){
-    const target=lum<=0.08?'#ffffff':'#000000';
-    const surface=mixHex(color,target,lum<=0.08?0.07:0.14);
-    const surfaceAlt=mixHex(color,target,lum<=0.08?0.11:0.20);
-    const surfaceHover=mixHex(color,target,lum<=0.08?0.16:0.25);
-    const inputBg=mixHex(color,target,lum<=0.08?0.12:0.22);
-    const line=mixHex(ink,color,0.72),lineSoft=mixHex(ink,color,0.82);
-    return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.18),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.30),'--subtle':mixHex(ink,color,0.38),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+    return {'--nav':color,'--nav-ink':mixHex(brand,color,0.12),'--nav-brand':brand,'--nav-brand-sub':mixHex(brand,color,0.34),'--nav-caption':mixHex(brand,color,0.42),'--nav-link':mixHex(brand,color,0.28),'--nav-active-bg':mixHex(color,'#ffffff',lum<=0.08?0.12:0.15),'--nav-active-ink':'#ffffff','--nav-border':mixHex(brand,color,0.72),'--nav-preview':mixHex(brand,color,0.22),'--nav-muted':mixHex(brand,color,0.36)};
   }
-  const surface=mixHex(color,'#ffffff',0.55),surfaceAlt=mixHex(color,'#ffffff',0.42),surfaceHover=mixHex(color,'#ffffff',0.72),inputBg=mixHex(color,'#ffffff',0.78);
-  const line=mixHex(ink,color,0.74),lineSoft=mixHex(ink,color,0.84);
-  return {'--bg':color,'--surface':surface,'--surface-alt':surfaceAlt,'--surface-hover':surfaceHover,'--input-bg':inputBg,'--ink':ink,'--ink-soft':mixHex(ink,color,0.22),'--btn-ink':ink,'--btn-line':line,'--line':line,'--line-soft':lineSoft,'--muted':mixHex(ink,color,0.38),'--subtle':mixHex(ink,color,0.44),'--dial-track':lineSoft,'--stroke':surface,'--code-bg':surfaceAlt,'--mine-bg':surfaceHover,'--pc-login-bg':surfaceAlt};
+  return {'--nav':color,'--nav-ink':mixHex(brand,color,0.12),'--nav-brand':brand,'--nav-brand-sub':mixHex(brand,color,0.38),'--nav-caption':mixHex(brand,color,0.44),'--nav-link':mixHex(brand,color,0.26),'--nav-active-bg':mixHex(color,'#000000',0.10),'--nav-active-ink':brand,'--nav-border':mixHex(brand,color,0.76),'--nav-preview':mixHex(brand,color,0.28),'--nav-muted':mixHex(brand,color,0.38)};
 }
-function applyBackground() {
+function applySidebarTheme() {
   const effective=state.serverBg||'';
   const root=document.documentElement?.style;
   if(!root)return;
   if(effective){
-    for(const [name,value] of Object.entries(deriveBackgroundVars(effective)))root.setProperty(name,value);
+    for(const [name,value] of Object.entries(deriveSidebarVars(effective)))root.setProperty(name,value);
   }else{
-    for(const name of BG_VARS)root.removeProperty(name);
+    for(const name of SIDEBAR_VARS)root.removeProperty(name);
   }
+}
+const THEME_KEY='job-server-web-theme';
+const THEME_MODES=['auto','light','dark'];
+const THEME_LABELS={auto:'◐ Auto',light:'☀ Light',dark:'☾ Dark'};
+const THEME_TITLES={auto:'Color theme: Auto (follows system)',light:'Color theme: Light',dark:'Color theme: Dark'};
+function readThemePreference() {
+  try {const saved=localStorage.getItem(THEME_KEY);return THEME_MODES.includes(saved)?saved:'auto';} catch {return 'auto';}
+}
+function applyColorScheme(mode=state.themeMode||'auto') {
+  const valid=THEME_MODES.includes(mode)?mode:'auto';
+  state.themeMode=valid;
+  const doc=document.documentElement;
+  if(doc){
+    if(valid==='auto'){doc.removeAttribute?.('data-theme');if(doc.dataset)delete doc.dataset.theme;}
+    else{doc.setAttribute?.('data-theme',valid);if(doc.dataset)doc.dataset.theme=valid;}
+  }
+  const toggle=$('#theme-toggle');
+  if(toggle){
+    toggle.textContent=THEME_LABELS[valid];
+    toggle.title=THEME_TITLES[valid];
+    toggle.setAttribute?.('aria-label',THEME_TITLES[valid]);
+  }
+}
+function setColorScheme(mode) {
+  const valid=THEME_MODES.includes(mode)?mode:'auto';
+  try {if(valid==='auto')localStorage.removeItem(THEME_KEY);else localStorage.setItem(THEME_KEY,valid);} catch {}
+  applyColorScheme(valid);
 }
 function requireSession(generation) {
   if(generation!==state.generation){const error=new Error('Session changed');error.staleSession=true;throw error;}
@@ -1074,6 +1093,8 @@ async function activity(){
 }
 $('#activity').addEventListener('toggle',()=>{if($('#activity').open)safe(activity);});
 $('#user-form').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;safe(async()=>{await api('POST','/admin/users',{username:form.elements.username.value,password:form.elements.password.value,role:form.elements.role.value});form.reset();await accounts();});});
+$('#theme-toggle')?.addEventListener('click',()=>{const next=THEME_MODES[(THEME_MODES.indexOf(state.themeMode||'auto')+1)%THEME_MODES.length];setColorScheme(next);});
+applyColorScheme(readThemePreference());
 setSignedIn(false);$('#login-submit').disabled=false;
 safe(restoreSession);setInterval(()=>{if(!document.hidden)safe(refresh);},5000);
 document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)safe(refresh);});

@@ -26,7 +26,7 @@ function element() {
   };
 }
 async function application(fetch, storage=new Map(), local=new Map()) {
-  const elements = new Map(), events={}, rootStyle=new Map();
+  const elements = new Map(), events={}, rootStyle=new Map(), rootAttrs=new Map(), rootDataset={};
   // The browser's history, enough to follow Back and Forward through hash addresses.
   const location={origin:'http://127.0.0.1:8766',hash:''};
   const history={state:null,entries:[{state:null,hash:''}],index:0,
@@ -45,7 +45,7 @@ async function application(fetch, storage=new Map(), local=new Map()) {
     TextEncoder, Uint8Array, ArrayBuffer, Blob, URL, Date, console, AbortController,
     btoa: value=>Buffer.from(value,'binary').toString('base64'),
     crypto:{randomUUID, subtle:{sign:async()=>new Uint8Array(64), digest:webcrypto.subtle.digest.bind(webcrypto.subtle)}},
-    document:{documentElement:{style:{setProperty:(k,v)=>rootStyle.set(k,String(v)),removeProperty:k=>rootStyle.delete(k),getPropertyValue:k=>rootStyle.get(k)||''}},querySelector:get, querySelectorAll:()=>[], createElement:element,body:element(),addEventListener(name,callback){events[name]=callback;}},
+    document:{documentElement:{style:{setProperty:(k,v)=>rootStyle.set(k,String(v)),removeProperty:k=>rootStyle.delete(k),getPropertyValue:k=>rootStyle.get(k)||''},dataset:rootDataset,setAttribute:(k,v)=>rootAttrs.set(k,String(v)),removeAttribute:k=>rootAttrs.delete(k),getAttribute:k=>rootAttrs.get(k)??null},querySelector:get, querySelectorAll:()=>[], createElement:element,body:element(),addEventListener(name,callback){events[name]=callback;}},
     sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)},
     localStorage:{getItem:key=>local.get(key)??null,setItem:(key,value)=>local.set(key,String(value)),removeItem:key=>local.delete(key)},
     location, history,
@@ -58,7 +58,7 @@ async function application(fetch, storage=new Map(), local=new Map()) {
   vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
   await new Promise(done=>setImmediate(done));
   const state = vm.runInContext('state', context);
-  return {context, state, get, events, storage, local, rootStyle, call:name=>vm.runInContext(name, context)};
+  return {context, state, get, events, storage, local, rootStyle, rootAttrs, rootDataset, call:name=>vm.runInContext(name, context)};
 }
 function signedIn(app) {
   app.state.me={role:'user',username:'alice',user_id:'alice'};
@@ -699,17 +699,56 @@ async function finishedFilesReadOnce() {
 
 async function backgroundColorPicker() {
   const app=await application(async()=>response({}));
-  assert.equal(app.rootStyle.has('--bg'),false,'Default background leaves :root defaults untouched');
-  // Web UI follows the server's /health theme_color for dark and light backgrounds.
+  assert.equal(app.rootStyle.has('--nav'),false,'Default sidebar leaves :root defaults untouched');
+  assert.equal(app.rootStyle.has('--bg'),false,'Main panel background is not overridden by server theme_color');
+  // Web UI applies the server's /health theme_color only to the left sidebar (--nav*), for dark and light colors.
   app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#162336'});
-  assert.equal(app.rootStyle.get('--bg'),'#162336');
-  assert.equal(app.rootStyle.get('--ink'),'#f4f7fb');
+  assert.equal(app.rootStyle.get('--nav'),'#162336');
+  assert.equal(app.rootStyle.get('--nav-brand'),'#f4f7fb');
+  assert.equal(app.rootStyle.has('--bg'),false,'Server theme_color must not recolor the main panel');
+  assert.equal(app.rootStyle.has('--ink'),false);
   app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#dceefb'});
-  assert.equal(app.rootStyle.get('--bg'),'#dceefb');
-  assert.equal(app.rootStyle.get('--ink'),'#121820');
-  // Clearing server theme_color restores default :root variables.
-  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:''});
+  assert.equal(app.rootStyle.get('--nav'),'#dceefb');
+  assert.equal(app.rootStyle.get('--nav-brand'),'#121820');
   assert.equal(app.rootStyle.has('--bg'),false);
+  // Clearing server theme_color restores default dark-green :root sidebar variables.
+  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:''});
+  assert.equal(app.rootStyle.has('--nav'),false);
+  assert.equal(app.rootStyle.has('--nav-brand'),false);
+}
+
+async function darkModeToggle() {
+  const local=new Map();
+  const app=await application(async()=>response({}),new Map(),local);
+  const toggle=app.get('#theme-toggle');
+  assert.equal(app.state.themeMode,'auto');
+  assert.equal(app.rootAttrs.has('data-theme'),false,'Auto mode defers to prefers-color-scheme');
+  assert.equal(toggle.textContent,'◐ Auto');
+  // Cycle Auto -> Light -> Dark -> Auto and verify persistence.
+  toggle.listeners.click();
+  assert.equal(app.state.themeMode,'light');
+  assert.equal(app.rootAttrs.get('data-theme'),'light');
+  assert.equal(local.get('job-server-web-theme'),'light');
+  assert.equal(toggle.textContent,'☀ Light');
+  toggle.listeners.click();
+  assert.equal(app.state.themeMode,'dark');
+  assert.equal(app.rootAttrs.get('data-theme'),'dark');
+  assert.equal(local.get('job-server-web-theme'),'dark');
+  assert.equal(toggle.textContent,'☾ Dark');
+  // Server sidebar color remains independent of the main panel's dark mode.
+  app.call('showPc')({hostname:'lab-pc',label:'lab-pc',description:'',theme_color:'#2d1b3d'});
+  assert.equal(app.rootStyle.get('--nav'),'#2d1b3d');
+  assert.equal(app.rootAttrs.get('data-theme'),'dark');
+  // Reloading restores the saved dark mode preference.
+  const reloaded=await application(async()=>response({}),new Map(),local);
+  assert.equal(reloaded.state.themeMode,'dark');
+  assert.equal(reloaded.rootAttrs.get('data-theme'),'dark');
+  assert.equal(reloaded.get('#theme-toggle').textContent,'☾ Dark');
+  // Cycling from dark returns to auto and clears localStorage.
+  reloaded.get('#theme-toggle').listeners.click();
+  assert.equal(reloaded.state.themeMode,'auto');
+  assert.equal(reloaded.rootAttrs.has('data-theme'),false);
+  assert.equal(local.has('job-server-web-theme'),false);
 }
 
 async function dependencyFromTheWeb() {
@@ -738,7 +777,7 @@ async function dependencyFromTheWeb() {
   assert.equal(app.get('#job-after').value,'');
 }
 
-const cases={dependencyFromTheWeb,backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+const cases={darkModeToggle,dependencyFromTheWeb,backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){
