@@ -5,7 +5,6 @@ import subprocess
 import time
 from datetime import datetime
 from http.client import HTTPException
-from pathlib import Path
 
 import psutil
 
@@ -71,7 +70,7 @@ def start_daemon(settings, config, before_launch=None, probe=None):
     is the client that asks the port for /health first (default: a new one).
     """
     from .client import JobServerClient
-    from .runtime import python_executable
+    from .runtime import module_environment, python_executable
 
     url = local_url(settings)
     try:
@@ -89,10 +88,6 @@ def start_daemon(settings, config, before_launch=None, probe=None):
         before_launch()
     log_dir = settings.root / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = (
-        str(Path(__file__).resolve().parents[1]) + os.pathsep + environment.get("PYTHONPATH", "")
-    )
     with (log_dir / "startup.log").open("ab") as log:
         log.write(startup_banner().encode("utf-8"))
         log.flush()
@@ -101,7 +96,7 @@ def start_daemon(settings, config, before_launch=None, probe=None):
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=environment,
+            env=module_environment(),
             start_new_session=os.name != "nt",
             creationflags=0x08000000 | 0x00000008 if os.name == "nt" else 0,
         )

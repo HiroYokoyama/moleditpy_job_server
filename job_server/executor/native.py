@@ -5,6 +5,8 @@ import stat
 import subprocess
 import time
 
+from ..runtime import payload_environment
+
 
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 
@@ -43,6 +45,7 @@ def start(wrapper, log, windows):
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
+            env=payload_environment(),
             start_new_session=not windows,
             creationflags=0x08000000 | 0x00000004 if windows else 0,
         )

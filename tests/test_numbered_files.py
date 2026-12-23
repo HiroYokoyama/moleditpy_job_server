@@ -29,9 +29,8 @@ def spec(command, *paths):
 
 def payload(command, *paths, windows=False):
     script, separate = build_wrapper(spec(command, *paths), "/job/work", windows)
-    if windows:
-        return separate.splitlines()[2]
-    return next(line for line in script.splitlines() if line.lstrip().startswith("run"))
+    lines = (separate if windows else script).splitlines()
+    return next(line for line in lines if line.lstrip().startswith("run"))
 
 
 def test_numbered_files_follow_manifest_order_with_folders_kept():

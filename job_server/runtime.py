@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -10,6 +11,35 @@ DEPENDENCY_FLOORS = {
     "anyio": "4.14.2",
     "packaging": "25",
 }
+
+
+#: The PYTHONPATH this server was started with, kept for the jobs it runs.
+ORIGINAL_PYTHONPATH = "MOLEDITPY_JOB_SERVER_ORIGINAL_PYTHONPATH"
+
+
+def module_environment():
+    """Environment for ``python -m job_server``; payload_environment undoes it."""
+    environment = os.environ.copy()
+    inherited = environment.get("PYTHONPATH", "")
+    environment.setdefault(ORIGINAL_PYTHONPATH, inherited)
+    package = str(Path(__file__).resolve().parents[1])
+    environment["PYTHONPATH"] = package + (os.pathsep + inherited if inherited else "")
+    return environment
+
+
+def payload_environment():
+    """Environment for a job: without the import path the server added for itself.
+
+    That path is a whole site-packages folder after a pip installation, and a
+    job's own Python would import the server's packages from it first.
+    """
+    environment = os.environ.copy()
+    original = environment.pop(ORIGINAL_PYTHONPATH, None)
+    if original:
+        environment["PYTHONPATH"] = original
+    elif original is not None:
+        environment.pop("PYTHONPATH", None)
+    return environment
 
 
 def ensure_secure_dependencies():

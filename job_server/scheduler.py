@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import psutil
 
@@ -13,6 +12,7 @@ from .jobs import PENDING_IN_ORDER, TERMINAL
 from . import gpus
 from .history import ResourceHistory
 from .maintenance import Maintenance
+from .runtime import module_environment
 from .worker import atomic_json
 
 
@@ -380,12 +380,6 @@ class Scheduler:
                 return
         # Commit the dispatch claim BEFORE launch: a crash in this gap requires
         # review, never another execution. One dispatcher is protected by OS lock.
-        environment = os.environ.copy()
-        environment["PYTHONPATH"] = (
-            str(Path(__file__).resolve().parents[1])
-            + os.pathsep
-            + environment.get("PYTHONPATH", "")
-        )
         with (control / "supervisor.log").open("ab") as log:
             process = subprocess.Popen(
                 [
@@ -398,7 +392,7 @@ class Scheduler:
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                env=environment,
+                env=module_environment(),
                 start_new_session=os.name != "nt",
                 creationflags=0x08000000 | 0x00000008 if os.name == "nt" else 0,
             )

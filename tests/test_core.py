@@ -120,3 +120,43 @@ def test_powershell_redirect_to_stem_out_writes_the_file(tmp_path, stem):
         timeout=60,
     )
     assert (tmp_path / f"{stem}.out").read_text(encoding="utf-16").strip() == "done"
+
+
+@pytest.mark.parametrize(
+    "memory, walltime, expected",
+    [
+        (8192, 86400, "run 8GB 24:00:00"),
+        (1500, 90061, "run 1500MB 25:01:01"),
+        (0, 0, "run '' ''"),
+    ],
+)
+def test_memory_and_walltime_carry_their_unit(tmp_path, memory, walltime, expected):
+    spec = {
+        "name": "job",
+        "command": "run {memory} {walltime}",
+        "files": [],
+        "resources": {
+            "cpus_per_task": 1,
+            "memory_mb": memory,
+            "walltime_seconds": walltime,
+        },
+    }
+    assert expected in build_wrapper(spec, tmp_path.as_posix())[0]
+
+
+@pytest.mark.parametrize(
+    "name, command, status",
+    [
+        ("job.gjf", "g16 {input}", 400),
+        ("Job.COM", "g16 {input}", 400),
+        ("job.inp", "rungms {input} > {stem}.log", 400),
+        ("job.inp", "orca {input} > {stem}.out", 201),
+        ("job2.gjf", "g16 {input}", 201),
+    ],
+)
+def test_an_input_whose_output_is_the_jobs_own_log_is_refused(client, alice, name, command, status):
+    files = [{"path": name, "size": 1, "sha256": "0" * 64}]
+    response = reserve(client, alice, command=command, files=files)
+    assert response.status_code == status
+    if status == 400:
+        assert "Rename the input" in response.text and "job.log" in response.text
