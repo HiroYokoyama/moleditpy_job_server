@@ -67,6 +67,7 @@ class JobDetailDialog(QDialog):
             ("resources", "Resources"),
             ("dependency", "After job"),
             ("exit", "Exit code"),
+            ("reason", "Reason"),
         ):
             value = QLabel("—")
             value.setTextFormat(Qt.TextFormat.PlainText)
@@ -218,6 +219,7 @@ class JobDetailDialog(QDialog):
                 if dependency
                 else "None",
                 "exit": job.get("exit_code") if job.get("exit_code") is not None else "—",
+                "reason": job.get("reason") or "—",
             }
             for key, value in values.items():
                 if self.values[key].text() != str(value):

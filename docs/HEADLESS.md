@@ -35,6 +35,7 @@ server is reachable from this PC only.
 | `--hostname NAME.local` | This PC's `.local` name |
 | `--port`, `--tls-port` | HTTP port (default 8766) and HTTPS port (default 8767) |
 | `--cpus`, `--memory-mb` | Resource budget (default: this PC's size) |
+| `--storage-quota-mb` | Stop a job whose work folder, scratch included, passes this size (default 1024, which is 1 GiB) |
 | `--data-dir PATH` | Data folder (default `~/.moleditpy/job_server/`) |
 | `--description TEXT` | A note about this PC, shown with the server status |
 | `--admin USERNAME` | Also create the first administrator |

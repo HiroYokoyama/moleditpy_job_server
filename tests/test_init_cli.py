@@ -74,6 +74,12 @@ def test_a_zero_budget_is_refused_rather_than_replaced(init):
     assert code == 1 and "cpus" in output and not init.config.exists()
 
 
+def test_init_tells_the_storage_limit_and_can_set_it(init):
+    code, output = init("--storage-quota-mb", "51200")
+    assert code == 0 and "50.0 GiB" in output and "storage_quota_mb" in output
+    assert Settings.load(init.config).storage_quota_mb == 51200
+
+
 def test_admin_is_created_in_the_same_command(init, monkeypatch):
     monkeypatch.setattr("getpass.getpass", lambda prompt: "synthetic-password")
     code, output = init("--admin", "admin")

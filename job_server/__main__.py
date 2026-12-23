@@ -73,6 +73,9 @@ def _init(args):
         theme_color=args.theme_color or "",
         cpus=cpus if args.cpus is None else args.cpus,
         memory_mb=memory_mb if args.memory_mb is None else args.memory_mb,
+        storage_quota_mb=(
+            Settings.storage_quota_mb if args.storage_quota_mb is None else args.storage_quota_mb
+        ),
         lan_bind_address=address,
         lan_extra_addresses=args.extra_address,
         lan_hostname=args.hostname,
@@ -91,6 +94,10 @@ def _init(args):
     admin = _ask_admin(args.admin) if args.admin else None
     settings.save(path)
     print(f"Wrote {path}")
+    print(
+        f"A job is stopped once its work folder passes {settings.storage_quota_mb / 1024:.1f} GiB, "
+        "scratch files included (storage_quota_mb in that file)."
+    )
     if settings.lan_tls:
         # Create the CA during setup, not at the first start, so its
         # fingerprint can be shared with client PCs right away.
@@ -184,6 +191,12 @@ def main():
             child.add_argument("--cpus", type=int, help="CPU budget (default: this PC)")
             child.add_argument(
                 "--memory-mb", type=int, help="memory budget in MB (default: this PC)"
+            )
+            child.add_argument(
+                "--storage-quota-mb",
+                type=int,
+                help="stop a job whose work folder passes this many MB "
+                f"(default: {Settings.storage_quota_mb})",
             )
             child.add_argument("--data-dir", help="data folder (default: ~/.moleditpy/job_server)")
             child.add_argument(

@@ -3,6 +3,12 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.13.2 — 2026-12-23
+
+- A job stopped for its size now says so. A running job is stopped as FAILED once its work folder, scratch files included, passes **Storage per user/job** (`storage_quota_mb`, 1 GiB unless changed), which larger ORCA or Gaussian jobs do easily; until now the only trace was the word `storage_quota`. The reason, and the last line of `job.log`, give the folder's size, the limit and the setting that raises it. Jobs that FAILED with the reason `storage_quota` have to be run again after raising it.
+- The limit is shown before it matters: the setup guide asks for it, the Settings tab explains it, `init` prints it and takes `--storage-quota-mb`, the web page's submit form names it, and `/capabilities` reports `storage_quota_mb`. The limit itself and its default are unchanged.
+- Dashboard: the job details window shows the reason a job ended.
+
 ## 1.13.1 — 2026-12-21
 
 - Web page: scoped the server's `theme_color` setting strictly to the left navigation sidebar (with automatic dark/light contrast for sidebar text, hover states and borders, plus a subtle accent on the login PC card), leaving the main workspace unaffected.

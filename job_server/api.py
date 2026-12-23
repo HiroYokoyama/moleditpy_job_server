@@ -334,6 +334,8 @@ def create_app(settings=None, dispatch=True):
                 "gpus",
             ],
             "max_chunk_bytes": settings.max_chunk_bytes,
+            # A job whose work folder passes this is stopped, so clients can say so first.
+            "storage_quota_mb": settings.storage_quota_mb,
             "resources": scheduler.resources(),
         }
 

@@ -370,6 +370,9 @@ async function login(username,password) {
 }
 async function openSession() {
   state.me=await api('GET','/me');state.capabilities=await api('GET','/capabilities');
+  // Said before submitting: a job that grows past it is stopped. Servers before 1.13.2 do not tell.
+  const quota=state.capabilities.storage_quota_mb;
+  $('#storage-limit').textContent=typeof quota==='number'?' A job is stopped once its work folder, scratch files included, passes '+gb(quota)+' GiB.':'';
   const admin=state.me.role==='admin';
   // Who is signed in is shown as a chip leading to My account, unlike the Sign out action.
   $('#signin').hidden=true;$('#signout').hidden=false;$('#user-chip').hidden=false;
