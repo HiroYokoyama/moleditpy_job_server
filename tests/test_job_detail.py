@@ -85,6 +85,23 @@ def test_job_detail_reads_bounded_log_and_plain_file_metadata(details, monkeypat
     assert queued == []
 
 
+def test_job_detail_shows_why_a_job_ended(details, monkeypatch):
+    dashboard, dialog, queued, app = details
+    plain = responses([])
+
+    def request(method, path):
+        result = plain(method, path)
+        if isinstance(result, dict) and "spec" in result:
+            result = {**result, "state": "FAILED", "reason": "storage_quota: synthetic"}
+        return result
+
+    monkeypatch.setattr(dashboard.client, "request", request)
+    dialog.show_job("job-a", "alice")
+    queued.pop(0).run()
+    app.processEvents()
+    assert dialog.values["reason"].text() == "storage_quota: synthetic"
+
+
 def test_a_finished_jobs_digests_fill_in_after_its_list(details, monkeypatch):
     dashboard, dialog, queued, app = details
     calls = []

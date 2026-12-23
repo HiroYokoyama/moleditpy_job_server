@@ -777,7 +777,22 @@ async function dependencyFromTheWeb() {
   assert.equal(app.get('#job-after').value,'');
 }
 
-const cases={darkModeToggle,dependencyFromTheWeb,backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
+async function storageLimitOnSubmitForm() {
+  let capabilities={storage_quota_mb:2560};
+  const app=await application(async url=>{
+    if(url==='/api/v1/me')return response({username:'alice',role:'user'});
+    if(url==='/api/v1/capabilities')return response(capabilities);
+    return response(url.startsWith('/api/v1/jobs?')?[]:{running:[],waiting:[],paused:false});
+  });
+  app.state.token='token';app.state.expires=Date.now()/1000+3600;app.state.authenticated=Date.now()/1000;
+  await app.call('openSession')();
+  assert.match(app.get('#storage-limit').textContent,/stopped.*scratch.*2\.5 GiB/);
+  capabilities={};
+  await app.call('openSession')();
+  assert.equal(app.get('#storage-limit').textContent,'','An older server names no limit');
+}
+
+const cases={storageLimitOnSubmitForm,darkModeToggle,dependencyFromTheWeb,backgroundColorPicker,finishedFilesReadOnce,multiFileSubmit,priorityKeptAcrossRefresh,holdFromTheWeb,ownerFromTheWeb,overviewMeters,jobRows,browserHistory,steadyLists,userChip,insecureContext,sessionRestore,submittedAndCompleted,queuedRefresh,queueControls,expiredDownload,keylessLogin,authentication,refresh,details,accountsPolling,accountsOrdering,loginView,connectionFailure,connectionTimeout,sharedQueue,staleAdminRefresh};
 async function runCases() {
   const selected=process.argv[3]==='all'?Object.keys(cases):[process.argv[3]];
   for(const name of selected){

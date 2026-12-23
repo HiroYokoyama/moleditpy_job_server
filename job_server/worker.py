@@ -27,6 +27,28 @@ def atomic_json(path, value):
     atomic_write(path, json.dumps(value).encode("utf-8"))
 
 
+def storage_quota_reason(used_bytes, quota_mb):
+    """Why a job was stopped for its size, and what an administrator can change.
+
+    ASCII only: the text also goes to job.log, whose encoding is the program's.
+    """
+    return (
+        f"storage_quota: the work folder, scratch files included, held {used_bytes / 1024**3:.2f} "
+        f"GiB, over this server's limit of {quota_mb / 1024:.2f} GiB per job. An administrator can "
+        'raise it with "Storage per user/job" in the Job Server settings (storage_quota_mb).'
+    )
+
+
+def note_in_log(log, text):
+    """Add a line to job.log, which every client can show, once the payload is gone."""
+    try:
+        # Not through the buffer: the stop itself must stand even when the disk is full.
+        log.seek(0, os.SEEK_END)
+        os.write(log.fileno(), f"\n[Job Server] Job stopped. {text}\n".encode("ascii"))
+    except OSError:
+        pass
+
+
 def main(config, job_id):
     settings = Settings.load(config)
     control = settings.root / "control" / job_id
@@ -79,7 +101,8 @@ def main(config, job_id):
                 too_large = False
                 if not (cancel or timed_out) and time.monotonic() >= next_size_check:
                     started = time.monotonic()
-                    too_large = native.directory_size(work) > quota
+                    used = native.directory_size(work)
+                    too_large = used > quota
                     spent = time.monotonic() - started
                     next_size_check = time.monotonic() + max(
                         SIZE_CHECK_SECONDS, spent * SIZE_CHECK_FACTOR
@@ -88,7 +111,7 @@ def main(config, job_id):
                     reason = (
                         "cancelled"
                         if cancel
-                        else "storage_quota"
+                        else storage_quota_reason(used, settings.storage_quota_mb)
                         if too_large
                         else "walltime_exceeded"
                     )
@@ -101,6 +124,8 @@ def main(config, job_id):
                         "state": "CANCELLED" if cancel else "FAILED",
                         "exit_code": process.returncode,
                     }
+                    if too_large:
+                        note_in_log(log, reason)
                     break
                 try:
                     # Returns at once when the job exits, instead of sleeping blind.

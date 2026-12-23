@@ -7,8 +7,14 @@
   and a `/home/...` `wsl_root`. Upload/commit/work directories live in the distribution
   through its UNC filesystem; commands run through `wsl.exe` and `setsid`.
 - CPU/RAM limits are **advisory queue budgets**, not kernel-enforced usage limits.
-  Walltime and output storage checks stop offending jobs. The initial storage setting
-  limits cumulative declared inputs per user and work-directory size per job.
+  Walltime and output storage checks stop offending jobs. **Storage per user/job**
+  (`storage_quota_mb`, **1 GiB** unless changed) limits the work-directory size of each
+  job, scratch files included, and a user's queued inputs together. A running job is
+  measured every 10 seconds or more and stopped as FAILED once it is over; its reason and
+  the last line of `job.log` then name the limit. Large ORCA or Gaussian jobs can write
+  many GiB of scratch, so raise it to what the disk can spare per job, in the setup guide,
+  the Settings tab, or with `init --storage-quota-mb`, and restart the server.
+  The web page shows the limit on the submit form, and `/capabilities` reports it.
 - Dependencies use server job IDs. Failed dependencies remain visibly BLOCKED unless
   `chain_any` is set. Arbitrary existing directories, force-run, HPC module/directive
   options, and scheduled start times are rejected.

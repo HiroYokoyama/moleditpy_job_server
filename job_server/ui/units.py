@@ -5,6 +5,14 @@ from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox
 
 MB_PER_GB = 1024
 
+#: What "Storage per user/job" does, for the Settings tab and the setup guide.
+STORAGE_HELP = (
+    "Storage per user/job: a running job is stopped as FAILED once its work folder, scratch "
+    "files included, passes this size. Large ORCA or Gaussian jobs can write many GiB of "
+    "scratch, so set it to what this PC's disk can spare per job. It also limits a user's "
+    "queued input files together and the size of a folder's ZIP download."
+)
+
 
 def gb(mb):
     """Return an MB amount in GiB, always to one decimal place, such as "16.0", "0.5" or "—"."""

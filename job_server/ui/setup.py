@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from ..auth import MIN_PASSWORD_LENGTH
 from ..gpus import count as pc_gpus
 from ..settings import pc_resources, pc_size_label
-from .units import GBSpinBox, FocusSpinBox, gb
+from .units import STORAGE_HELP, GBSpinBox, FocusSpinBox, gb
 from .network import LanAddressList
 
 
@@ -106,6 +106,9 @@ class SetupDialog(QDialog):
         self.gpus.setRange(0, 64)
         self.gpus.setValue(dashboard.fields["gpus"].value())
         resources.addRow("GPU budget (NVIDIA)", self.gpus)
+        self.storage = GBSpinBox(2147483647)
+        self.storage.set_mb(dashboard.fields["storage_quota_mb"].mb())
+        resources.addRow("Storage per user/job", self.storage)
         cpus, memory_mb = pc_resources()
         self.match_pc = QPushButton(pc_size_label(gb(memory_mb)))
 
@@ -118,6 +121,7 @@ class SetupDialog(QDialog):
         resources.addRow("", self.match_pc)
         resources.addRow("Daemon Python", self.python)
         layout.addLayout(resources)
+        note(STORAGE_HELP)
         self.username, self.password, self.confirm = QLineEdit(), QLineEdit(), QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
@@ -185,6 +189,7 @@ class SetupDialog(QDialog):
         dashboard.fields["cpus"].setValue(self.cpus.value())
         dashboard.fields["memory_mb"].set_mb(self.memory.mb())
         dashboard.fields["gpus"].setValue(self.gpus.value())
+        dashboard.fields["storage_quota_mb"].set_mb(self.storage.mb())
         dashboard.python_path.setText(self.python.text().strip())
         if not dashboard.save_settings():
             self.status.setText(dashboard.message.text())

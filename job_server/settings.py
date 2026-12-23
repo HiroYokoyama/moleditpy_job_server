@@ -121,6 +121,8 @@ class Settings:
     gpus: int = 0
     max_active_per_user: int = 2
     max_queued_per_user: int = 100
+    #: Largest work folder of a running job, scratch files included; a job that passes it
+    #: is stopped. Also caps a user's queued inputs together and a folder's ZIP download.
     storage_quota_mb: int = 1024
     max_chunk_bytes: int = 8 * 1024 * 1024
     max_json_bytes: int = 1024 * 1024

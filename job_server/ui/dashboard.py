@@ -56,7 +56,7 @@ from PySide6.QtWidgets import (
 from .. import PLUGIN_VERSION
 from ..auth import device_origin
 from ..client import ClientError, JobServerClient
-from .units import GBSpinBox, FocusSpinBox, byte_size, gb
+from .units import STORAGE_HELP, GBSpinBox, FocusSpinBox, byte_size, gb
 from .network import LanAddressList
 from .gui_log import LOG, attach as attach_gui_log, thread_stack
 from ..schemas import NOTE_MAX
@@ -1142,6 +1142,9 @@ class Dashboard(QDialog):
             ("storage_quota_mb", "Storage per user/job", 2147483647),
         ):
             limits.addRow(label, number(key, maximum))
+        storage_help = QLabel(STORAGE_HELP)
+        storage_help.setWordWrap(True)
+        limits.addRow(storage_help)
         # 0 for a PC whose jobs use no GPU; jobs asking for one are then refused.
         gpu_field = number("gpus", 64, minimum=0)
         gpu_field.setToolTip(
