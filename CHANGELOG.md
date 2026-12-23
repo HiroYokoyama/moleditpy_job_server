@@ -3,6 +3,18 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.13.3 — 2026-12-23
+
+### Wrong results
+
+- A job's own Python could import this server's packages instead of its environment's (up to 1.13.2, servers installed with pip). The server's `site-packages` came first in the job's `PYTHONPATH`, so a PySCF or Psi4 job in another environment used the server's copy of any package installed in both (`pydantic`, or `numpy` if present), or failed to import it. Jobs now get the `PYTHONPATH` the server was started with. Check the package versions printed by such Python jobs and repeat those that must use their own environment's versions. ORCA, Gaussian, WSL jobs and servers started from the plugin folder are not affected.
+- `{memory}` and `{walltime}` in a command give a value with its unit, `8GB` and `24:00:00`, as in Job Manager; they gave `8192` and `86400`, which a program may read in another unit. Both are empty when nothing was requested. A command written for the old plain numbers must be changed. Check jobs whose command used either tag.
+
+### Other fixes
+
+- An input named `job.gjf` or `job.com`, or one with the stem `job` in a command that writes `{stem}.log`, is refused with a request to rename it. Its output has the name of the server's own log, so the result was missing from the file list and the download of a job reported as DONE.
+- Windows: a command with `2>&1` or `2> file` no longer fails at the first line a program writes to stderr (Windows PowerShell 5.1). A failing cmdlet or an unknown command still ends the job as FAILED. Commands that set `$ErrorActionPreference` themselves run as before.
+
 ## 1.13.2 — 2026-12-23
 
 - A job stopped for its size now says so. A running job is stopped as FAILED once its work folder, scratch files included, passes **Storage per user/job** (`storage_quota_mb`, 1 GiB unless changed), which larger ORCA or Gaussian jobs do easily; until now the only trace was the word `storage_quota`. The reason, and the last line of `job.log`, give the folder's size, the limit and the setting that raises it. Jobs that FAILED with the reason `storage_quota` have to be run again after raising it.

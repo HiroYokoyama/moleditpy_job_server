@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException
 
 from . import PLUGIN_VERSION, gpus
 from .auth import SHARED_ADDRESS_LIMIT, Auth
-from .core import build_wrapper
+from .core import build_wrapper, check_log_name
 from .db import Database
 from .errors import ServerError, reject
 from .files import DigestCache, contained, is_link, open_regular
@@ -428,7 +428,9 @@ def create_app(settings=None, dispatch=True):
         body: JobSpec, idempotency_key: str | None = Header(default=None), p=Depends(principal)
     ):
         try:
-            build_wrapper(body.model_dump(), "/job/work", settings.execution_os == "windows")
+            spec = body.model_dump()
+            build_wrapper(spec, "/job/work", settings.execution_os == "windows")
+            check_log_name(spec)
         except ValueError as exc:
             reject(400, "invalid_command", str(exc))
         return jobs.create(body, p, idempotency_key)

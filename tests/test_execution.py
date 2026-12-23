@@ -253,3 +253,86 @@ def test_two_users_share_admission_and_user_concurrency_limit(client, alice):
     )
     for identifier in (first, pending, other):
         assert wait_job(client, identifier, {"DONE"})["exit_code"] == 0
+
+
+def test_a_job_gets_the_import_path_the_server_was_started_with(monkeypatch):
+    from job_server.runtime import module_environment, payload_environment
+
+    for original in (None, "/opt/own"):
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+        if original:
+            monkeypatch.setenv("PYTHONPATH", original)
+        # The dashboard starts the daemon, and the daemon starts the supervisor.
+        with monkeypatch.context() as nested:
+            for _ in range(2):
+                for name, value in module_environment().items():
+                    nested.setenv(name, value)
+            assert os.environ["PYTHONPATH"].split(os.pathsep)[0]
+            assert "" not in os.environ["PYTHONPATH"].split(os.pathsep)
+            environment = payload_environment()
+        assert environment.get("PYTHONPATH") == original
+        assert not any("ORIGINAL_PYTHONPATH" in name for name in environment)
+
+
+def test_the_servers_import_path_does_not_reach_a_real_job(client, alice, monkeypatch):
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    command = 'echo "path=[$env:PYTHONPATH]"' if os.name == "nt" else 'echo "path=[$PYTHONPATH]"'
+    job_id = reserve(client, alice, command=command).json()["id"]
+    client.post(f"/api/v1/jobs/{job_id}/commit", headers=alice["headers"])
+    assert wait_job(client, job_id, {"DONE", "FAILED", "LOST"})["state"] == "DONE"
+    text = client.get(f"/api/v1/jobs/{job_id}/log", headers=alice["headers"]).json()["text"]
+    assert "path=[]" in text
+
+
+STDERR_THEN_MORE = "cmd /c 'echo warning 1>&2 & echo energy'"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native PowerShell payload")
+@pytest.mark.parametrize(
+    "command, code, text",
+    [
+        (f"{STDERR_THEN_MORE} 2>&1", 0, "energy"),
+        (f"{STDERR_THEN_MORE} 2> err.txt", 0, "energy"),
+        (f"{STDERR_THEN_MORE} 2>&1 | Tee-Object out.txt", 0, "energy"),
+        ("cmd /c 'echo warning 1>&2 & exit 5' 2>&1", 5, "warning"),
+        ("Copy-Item missing.txt here.txt; echo after", 1, "missing.txt"),
+        ("no-such-program-example input.inp; echo after", 1, "no-such-program-example"),
+        ("Remove-Item missing.txt -ErrorAction SilentlyContinue; echo after", 0, "after"),
+        ("Remove-Item missing.txt -EA 0; echo after", 0, "after"),
+        (
+            "$ErrorActionPreference = 'SilentlyContinue'; Remove-Item missing.txt; echo after",
+            0,
+            "after",
+        ),
+        ("echo done; exit 7", 7, "done"),
+    ],
+)
+def test_windows_payload_stops_on_errors_but_not_on_program_stderr(tmp_path, command, code, text):
+    spec = {
+        "name": "example",
+        "command": command,
+        "files": [],
+        "resources": {"cpus_per_task": 1, "memory_mb": 512, "walltime_seconds": 30},
+    }
+    _, payload = build_wrapper(spec, str(tmp_path), windows=True)
+    path = tmp_path / "payload.ps1"
+    path.write_text(payload, encoding="utf-8-sig", newline="\n")
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            path,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=60,
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert text in result.stdout + result.stderr
+    assert code != 1 or "after" not in result.stdout.splitlines()

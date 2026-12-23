@@ -4,7 +4,7 @@ import importlib.util
 import re
 import shlex
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 UPSTREAM_REVISION = "a66d8d593f6b9ff202f01cd6029ea4cd6a8246fb"
 
@@ -123,6 +123,34 @@ def render_command(template, values, windows=False):
     return "".join(rendered)
 
 
+def check_log_name(spec):
+    """Refuse an input whose program would write its output over the job's own log."""
+    names = [PurePosixPath(entry["path"]).name for entry in spec["files"]]
+    # Gaussian names its output after the input: job.gjf gives job.log.
+    clash = next((name for name in names if name.casefold() in {"job.gjf", "job.com"}), None)
+    if clash is None and names and PurePosixPath(names[0]).stem.casefold() == "job":
+        clash = names[0] if "{stem}.log" in spec["command"] else None
+    if clash:
+        raise ValueError(
+            f"Rename the input {clash}: its output would be job.log, which is the server's "
+            "own log of the job, so the result could not be downloaded."
+        )
+
+
+def _memory_text(megabytes):
+    """8192 -> 8GB: a value with its unit, as Job Manager's {memory} gives it."""
+    if not megabytes:
+        return ""
+    return f"{megabytes}MB" if megabytes % 1024 else f"{megabytes // 1024}GB"
+
+
+def _walltime_text(seconds):
+    """86400 -> 24:00:00."""
+    if not seconds:
+        return ""
+    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
 def build_wrapper(spec, workdir, windows=False, setup_commands=()):
     preset_type, shell, powershell = execution_core()
     files = spec["files"]
@@ -143,8 +171,8 @@ def build_wrapper(spec, workdir, windows=False, setup_commands=()):
     preset = preset_type(
         command_template="",
         cpus_per_task=resources["cpus_per_task"],
-        memory=str(resources["memory_mb"]),
-        walltime=str(resources["walltime_seconds"]),
+        memory=_memory_text(resources["memory_mb"]),
+        walltime=_walltime_text(resources["walltime_seconds"]),
     )
     values = placeholder_values(input_name, preset, spec["name"], str(workdir))
     # {1}, {2}, ... are the uploaded files in manifest order, as the paths they
@@ -197,11 +225,23 @@ def build_wrapper(spec, workdir, windows=False, setup_commands=()):
     if substitutions != 1:
         raise RuntimeError("Upstream wrapper payload boundary changed")
     if windows:
+        # Windows PowerShell 5.1 turns what a program writes to a redirected stderr
+        # into error records, and 'Stop' would end the job at the first one. So the
+        # preference is 'Continue', and any other error still ends the job: cmdlets
+        # are told to stop, and the catch takes the rest (an unknown command).
+        head, body = "$ErrorActionPreference = 'Stop'\n", rendered
+        # Commands that set the preference themselves keep the behaviour they were written for.
+        if "$erroractionpreference" not in rendered.lower():
+            head = (
+                "$ErrorActionPreference = 'Continue'\n"
+                "$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'\n"
+            )
+            body = "try {\n" + rendered + "\n} catch {\n$_ | Out-String | Write-Host\nexit 1\n}"
         return (
             wrapper,
-            "$ErrorActionPreference = 'Stop'\n"
+            head
             + "$PSDefaultParameterValues['Out-File:Encoding'] = 'ascii'\n"
-            + rendered
+            + body
             + "\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }\n",
         )
     return wrapper, None
