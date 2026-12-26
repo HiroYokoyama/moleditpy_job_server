@@ -78,7 +78,9 @@ server's data folder, and there is no network equivalent.
 
 **Activity** in the desktop window and **Recent activity** in the Web UI show sign-ins,
 account changes and job events, newest first. The log records who acted and on what, and
-never records a password. It is not deleted automatically.
+never records a password. It keeps the last 3 months (`event_keep_months`); older rows are moved
+to monthly archive files and are no longer shown or served by the API. See
+[Activity log archive](JOB_FOLDERS.md#activity-log-archive-server-110).
 
 Password sign-ins, and refused password or device sign-ins, record the address they came
 from. A device's routine sign-ins with its key are not logged one by one; each device instead

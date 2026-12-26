@@ -29,7 +29,7 @@ use public tunnels or router forwarding. See [LAN setup](LAN_ACCESS.md).
 Python clients must opt in separately:
 
 ```python
-client = JobServerClient("http://192.168.1.20:8080", "device.key", allow_lan_http=True)
+client = JobServerClient("http://192.168.1.20:8766", "device.key", allow_lan_http=True)
 ```
 
 The generated development companion adds a per-host **Allow trusted LAN HTTP**

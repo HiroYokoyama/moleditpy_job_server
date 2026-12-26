@@ -6,7 +6,7 @@ Install [Job Manager 2.6.0 or later](https://github.com/HiroYokoyama/moleditpy_j
 through its normal Plugin Installer/registry entry. Install optional
 `cryptography>=50.0.2` in Job Manager's Python environment to enable **Job Server (HTTPS)**.
 Existing SSH and local backends do not require it. In **Job Manager → Hosts**, add a
-Job Server host, configure the HTTPS origin (HTTP is allowed only on localhost),
+Job Server host, configure the HTTPS origin (plain HTTP is allowed on localhost, or on a trusted LAN with **Allow trusted LAN HTTP (unencrypted)**),
 and click **Sign in / register device**. The server's execution OS selects the native
 scheduler. Submit, monitor, tail, cancel, and download then use the normal Job Manager UI.
 

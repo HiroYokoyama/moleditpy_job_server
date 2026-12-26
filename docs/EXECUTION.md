@@ -16,8 +16,9 @@
   the Settings tab, or with `init --storage-quota-mb`, and restart the server.
   The web page shows the limit on the submit form, and `/capabilities` reports it.
 - Dependencies use server job IDs. Failed dependencies remain visibly BLOCKED unless
-  `chain_any` is set. Arbitrary existing directories, force-run, HPC module/directive
-  options, and scheduled start times are rejected.
+  `chain_any` is set. Arbitrary existing directories, HPC module/directive options,
+  scheduled start times and force-run at submission are rejected. An administrator can
+  force a waiting job afterwards (`moleditpy-job-server jobs force-run`).
 - An ambiguous dispatch claim or missing supervisor is held with `NEEDS_RECHECK`,
   preserving its allocation and never automatically executing it again.
 - Repeated reconciliation of an unchanged `NEEDS_RECHECK` warning does not start
