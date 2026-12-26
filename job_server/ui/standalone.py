@@ -181,11 +181,9 @@ def run_gui(config=None):
     if not server.listen(name):
         server = None  # another window won the race; open ours anyway
 
-    from ..plugin import dependency_dialog, missing_dependencies
+    from ..plugin import dependency_dialog, may_open
 
-    missing = missing_dependencies()
-    if missing:
-        dependency_dialog(None, missing)
+    if not may_open(None, config):
         return 1
     try:
         from .dashboard import Dashboard

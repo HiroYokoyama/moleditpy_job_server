@@ -44,7 +44,7 @@ Python, and an administrator runs the server from MoleditPy or the command line.
 
 1. In MoleditPy, install the latest **Job Server ZIP** from
    [Releases](https://github.com/HiroYokoyama/moleditpy_job_server/releases) with the Plugin Installer.
-2. Open **Extensions → Job Server…**. If Python libraries are missing, it names them.
+2. Open **Extensions → Job Server…**. If Python libraries are missing or outdated, it names them and shows the command to install them.
 3. On first use, the setup guide asks for a resource budget and an administrator, then
    starts the server and signs in this window. A new server's budget starts at this PC's size.
 4. To reach it from another PC, follow [Connecting from another PC](docs/LAN_SETUP.md) ([日本語](docs/LAN_SETUP_JP.md)).

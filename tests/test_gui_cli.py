@@ -92,7 +92,7 @@ def test_standalone_dashboard_has_its_own_application_icon(tmp_path, monkeypatch
         ),
         raising=False,
     )
-    monkeypatch.setattr("job_server.plugin.missing_dependencies", lambda: [])
+    monkeypatch.setattr("job_server.plugin.may_open", lambda *_: True)
     monkeypatch.setattr(dashboard_module, "Dashboard", lambda config: dashboard)
 
     def check_dashboard():
@@ -258,7 +258,7 @@ def test_standalone_window_keeps_the_dashboard_title_bar_hints(tmp_path, monkeyp
         SimpleNamespace(shell32=SimpleNamespace(SetCurrentProcessExplicitAppUserModelID=id)),
         raising=False,
     )
-    monkeypatch.setattr("job_server.plugin.missing_dependencies", lambda: [])
+    monkeypatch.setattr("job_server.plugin.may_open", lambda *_: True)
     monkeypatch.setattr(dashboard_module, "Dashboard", lambda config: dashboard)
 
     def check_dashboard():

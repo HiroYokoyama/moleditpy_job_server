@@ -17,6 +17,7 @@ def test_missing_libraries_show_dialog_and_allow_retry(monkeypatch):
         importlib.util, "find_spec", lambda name: None if name in missing else original(name)
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args))
+    monkeypatch.setattr("job_server.plugin.server_outdated", lambda _config: {})
 
     class Context:
         def add_menu_action(self, path, callback, **kwargs):

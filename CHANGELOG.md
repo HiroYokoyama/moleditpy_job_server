@@ -3,6 +3,10 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.13.4 — 2026-12-27
+
+- Outdated Python libraries, such as `cryptography`, are found when the window opens. Until now only missing ones were; with an outdated one the first setup created the administrator and then failed, because the server refuses to start. The message names the installed and the needed versions and gives the command for the Python that MoleditPy uses, with a button to copy it.
+
 ## 1.13.3 — 2026-12-23
 
 ### Wrong results

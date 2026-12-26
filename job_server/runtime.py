@@ -42,17 +42,24 @@ def payload_environment():
     return environment
 
 
-def ensure_secure_dependencies():
+def outdated_dependencies():
+    """{package: installed version, or None} of those below the version the server needs."""
     from importlib.metadata import PackageNotFoundError, version
     from packaging.version import Version
 
-    outdated = []
+    outdated = {}
     for package, minimum in DEPENDENCY_FLOORS.items():
         try:
-            if Version(version(package)) < Version(minimum):
-                outdated.append(f"{package}>={minimum}")
+            installed = version(package)
         except PackageNotFoundError:
-            outdated.append(f"{package}>={minimum}")
+            installed = None
+        if installed is None or Version(installed) < Version(minimum):
+            outdated[package] = installed
+    return outdated
+
+
+def ensure_secure_dependencies():
+    outdated = [f"{package}>={DEPENDENCY_FLOORS[package]}" for package in outdated_dependencies()]
     if outdated:
         raise RuntimeError(
             "Update this daemon's Python environment before starting Job Server: "
